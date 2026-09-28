@@ -1,0 +1,81 @@
+{
+    "beschreibung":  "Statische 3D-Hausansicht (App-Ansicht, Spec 04 Phase 9). Je Tageszeit ein Grundbild + transparente Ebenen, in \u0027reihenfolge\u0027 übereinander gestapelt. Erzeugt mit docs/mockups/energy-flow-3d.html -\u003e __szene.exportiereEbenen().",
+    "format":  {
+                   "breite":  1920,
+                   "hoehe":  1080,
+                   "qualitaet":  0.84
+               },
+    "tageszeiten":  [
+                        "tag",
+                        "daemmerung",
+                        "nacht"
+                    ],
+    "reihenfolge":  [
+                        "grund",
+                        "enyaq",
+                        "laden",
+                        "pv-haus",
+                        "pv-garage"
+                    ],
+    "datei":  "{ebene}-{tageszeit}.webp",
+    "deckkraft":  {
+                      "pv-haus":  "p_pv_e3dc_w: 0 unter 50 W, sonst min(1, (0.35 + 0.6 * kW/6) / 0.95)",
+                      "pv-garage":  "p_sungrow_w: 0 unter 50 W, sonst min(1, (0.35 + 0.6 * kW/5.64) / 0.95)",
+                      "enyaq":  "1 wenn Fahrzeug an der Wallbox, sonst 0",
+                      "laden":  "1 wenn laedt (p_wallbox_w \u003e= 50 W), sonst 0; nur zusammen mit enyaq"
+                  },
+    "anker_prozent":  {
+                          "pvHaus":  {
+                                         "x":  63.26,
+                                         "y":  14.32
+                                     },
+                          "pvGarage":  {
+                                           "x":  33.83,
+                                           "y":  37.64
+                                       },
+                          "haus":  {
+                                       "x":  59.26,
+                                       "y":  28.88
+                                   },
+                          "batterie":  {
+                                           "x":  47.71,
+                                           "y":  44.6
+                                       },
+                          "netz":  {
+                                       "x":  75.87,
+                                       "y":  19.38
+                                   },
+                          "wallbox":  {
+                                          "x":  35.92,
+                                          "y":  52.84
+                                      },
+                          "enyaq":  {
+                                        "x":  34.92,
+                                        "y":  56.08
+                                    },
+                          "wp":  {
+                                     "x":  61.04,
+                                     "y":  49.33
+                                 }
+                      },
+    "pruefung_stapel_vs_direktrender":  {
+                                            "tag":  {
+                                                        "maxAbweichung":  5,
+                                                        "pixelUeber8":  0,
+                                                        "anteilProzent":  0,
+                                                        "bereich":  null
+                                                    },
+                                            "daemmerung":  {
+                                                               "maxAbweichung":  3,
+                                                               "pixelUeber8":  0,
+                                                               "anteilProzent":  0,
+                                                               "bereich":  null
+                                                           },
+                                            "nacht":  {
+                                                          "maxAbweichung":  3,
+                                                          "pixelUeber8":  0,
+                                                          "anteilProzent":  0,
+                                                          "bereich":  null
+                                                      }
+                                        }
+}
