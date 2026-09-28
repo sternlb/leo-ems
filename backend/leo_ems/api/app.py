@@ -26,7 +26,7 @@ from ..config import DATA_DIR, TOKEN_FILE, RegelConfig, save_config
 from ..planner.prioritaet import pruefe as prioritaet_pruefen
 from ..energy import (KANAELE, ImportBericht, importiere_e3dc_historie,
                      stunden_auffuellen)
-from ..planner.rules import ChargingRule
+from ..planner.rules import ChargingRule, Zielauftrag, ziel_zeitpunkt
 from ..store import Store
 
 # Feste Quell-IP des HA-Ingress-Proxys (Supervisor-Doku, „Ingress“)
@@ -52,10 +52,16 @@ class RuleIn(BaseModel):
 
 
 class ModeIn(BaseModel):
-    """Lademodus-Wechsel (Spec §3); Fahrzeug-Limit optional gleich mit."""
+    """Lademodus-Wechsel (Spec §3); Fahrzeug-Limit optional gleich mit.
 
-    modus: Literal["Nur-PV", "PV+Min", "PV+Batterie", "Schnell", "Aus"]
+    `ziel_zeit` und `ziel_soc` gehören zum Modus „Zielladung" und sind dort
+    Pflicht. Die Zeit als „HH:MM" (nächstes Vorkommen) oder als ISO-Zeitpunkt.
+    """
+
+    modus: Literal["Nur-PV", "PV+Min", "PV+Batterie", "Schnell", "Zielladung", "Aus"]
     fahrzeug_limit_soc: int | None = Field(None, ge=0, le=100)
+    ziel_zeit: str | None = Field(None, examples=["07:30"])
+    ziel_soc: int | None = Field(None, ge=1, le=100)
 
 
 def create_app(
@@ -177,15 +183,48 @@ def create_app(
         Das Ladelimit landet in der Konfiguration und wird sofort persistiert —
         bis v0.9.0 schrieb es in eine Instanz-Variable der Regelschleife und war
         nach dem nächsten Add-on-Update wieder weg (Issue #9).
+
+        „Zielladung" braucht `ziel_zeit` und `ziel_soc`. Geprüft wird alles,
+        bevor sich etwas ändert — eine abgelehnte Zielladung darf den laufenden
+        Modus nicht schon umgestellt haben.
         """
         if control is None:
             raise HTTPException(status_code=503, detail="Regelschleife nicht aktiv")
-        control.mode = update.modus
         if update.fahrzeug_limit_soc is not None:
             _pruefe_ev_limit(update.fahrzeug_limit_soc)
+
+        auftrag = None
+        if update.modus == "Zielladung":
+            if update.ziel_zeit is None or update.ziel_soc is None:
+                raise HTTPException(status_code=422,
+                                    detail="Zielladung braucht 'ziel_zeit' und 'ziel_soc'")
+            try:
+                zeit = ziel_zeitpunkt(update.ziel_zeit, datetime.now())
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"Zielzeit: {exc}") from exc
+            # Gegen das Limit, das nach diesem Request gilt — Ladelimit und Ziel
+            # lassen sich so in einem Schritt anheben. Ablehnen statt still
+            # deckeln, aus demselben Grund wie beim Ladelimit selbst (Issue #9).
+            limit = (update.fahrzeug_limit_soc if update.fahrzeug_limit_soc is not None
+                     else cfg.ev_limit_soc)
+            grenze = limit if cfg.hard_limit_ev_max_soc is None else min(limit, cfg.hard_limit_ev_max_soc)
+            if update.ziel_soc > grenze:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Ziel {update.ziel_soc} % liegt über dem Fahrzeug-Ladelimit {grenze} %.",
+                )
+            auftrag = Zielauftrag(zeit=zeit, soc_ziel_pct=update.ziel_soc)
+
+        if update.fahrzeug_limit_soc is not None:
             cfg.ev_limit_soc = update.fahrzeug_limit_soc
             save_config(cfg)
-        return {"modus": control.mode, "fahrzeug_limit_soc": cfg.ev_limit_soc}
+        control.zielauftrag = auftrag
+        control.mode = update.modus
+        antwort = {"modus": control.mode, "fahrzeug_limit_soc": cfg.ev_limit_soc}
+        if auftrag is not None:
+            antwort["zielladung"] = {"zeit": auftrag.zeit.isoformat(timespec="minutes"),
+                                     "soc_ziel": auftrag.soc_ziel_pct}
+        return antwort
 
     # --- Regeln (REQ-070/073) -------------------------------------------------
     @app.get("/api/v1/rules", dependencies=[auth])

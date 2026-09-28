@@ -7,7 +7,9 @@ from leo_ems.config import RegelConfig
 from leo_ems.core.loop import ControlLoop
 from leo_ems.devices.e3dc import E3dcSimulator
 from leo_ems.devices.goe import GoeSimulator
+from leo_ems.devices.skoda import SkodaSimulator
 from leo_ems.devices.vaillant import VaillantSimulator
+from leo_ems.planner.rules import Zielauftrag
 from leo_ems.safety import SafetyGuard
 from leo_ems.store import Store
 
@@ -131,7 +133,7 @@ def test_pv_batterie_regelt_gegen_pv_plus_batterie(tmp_path):
         asyncio.run(loop.tick(T0 + timedelta(seconds=i * 10)))
 
     st = loop.status()
-    assert st["ev_budget_w"] == 3900                         # 4000 − 0 − 100
+    assert st["ev_budget_w"] == 6900                         # 4000 − 0 − 100 + 3000 Kopffreiheit
     assert st["ueberschuss_w"] == 1900                       # ... abzüglich der Entladung
     assert st["ev_budget_w"] > st["verteilbar_w"]
     assert e3dc.entladelimit_w == 5000
@@ -198,6 +200,61 @@ def test_waermepumpe_sieht_in_pv_batterie_nur_den_pv_anteil(tmp_path):
     assert st["ev_budget_w"] == 5900                          # 6000 − 0 − 100
     assert st["wp"]["frei_w"] < 0                             # WP sieht nichts davon
     assert loop.heatpump.ww_boost is False
+
+
+def test_pv_batterie_laedt_ohne_pv(tmp_path):
+    """Leos Fehlerbild (2026-09-13): nachts, Haus aus der Batterie, Netz auf 0 —
+    PV+Batterie blieb bei „warte auf ausreichenden Überschuss" stehen."""
+    loop, e3dc, goe, guard = build(tmp_path)
+    e3dc.p_netz_w, e3dc.p_batterie_w, e3dc.p_pv_w = 0.0, -500, 0
+    loop.mode = "PV+Batterie"
+    asyncio.run(loop.tick(T0))
+    asyncio.run(loop.tick(T0 + timedelta(seconds=60)))
+    assert goe.charging
+    assert loop.status()["entladelimit_art"] == "freigabe"
+
+
+def test_pv_batterie_lernt_eine_schwaechere_batterie(tmp_path):
+    """Liefert die Anlage weniger als `batt_schnell_max_w`, steht beim Laden
+    Netzbezug an. Das Budget darf dann nicht weiter mit der vollen Kopffreiheit
+    rechnen — sonst zöge das Auto die Differenz dauerhaft aus dem Netz."""
+    loop, e3dc, goe, guard = build(tmp_path)
+    loop.mode = "PV+Batterie"
+    asyncio.run(loop.tick(T0))
+    asyncio.run(loop.tick(T0 + timedelta(seconds=60)))
+    assert goe.charging
+
+    # Auto zieht 5 kW, die Batterie gibt nur 3 kW her, 1,2 kW kommen aus dem Netz
+    goe._power_w, e3dc.p_netz_w, e3dc.p_batterie_w = 5000, 1200, -3000
+    for i in range(7, 10):
+        asyncio.run(loop.tick(T0 + timedelta(seconds=i * 10)))
+    assert loop.status()["ev_budget_w"] == 3700          # 5000 − 1200 − 100, keine Kopffreiheit
+
+
+def test_zielladung_startet_spaet_und_faellt_auf_nur_pv_zurueck(tmp_path):
+    """Modus „Zielladung" (v0.19.0): vorher nichts — auch nicht bei Überschuss —,
+    ab T_start volle Leistung, am Ziel zurück auf Nur-PV."""
+    loop, e3dc, goe, guard = build(tmp_path)
+    skoda = SkodaSimulator(soc_pct=30)
+    loop.adapters["skoda"] = skoda
+    loop.mode = "Zielladung"
+    # 30 % → 50 % braucht 1:33 h bei 11 kW, dazu 15 min Puffer ⇒ Start 12:11
+    loop.zielauftrag = Zielauftrag(zeit=datetime(2026, 7, 15, 14, 0), soc_ziel_pct=50)
+
+    asyncio.run(loop.tick(T0))                                    # 12:00, 2,9 kW Überschuss
+    assert not goe.charging
+    st = loop.status()
+    assert st["zielladung"]["start"] == "2026-07-15T12:11"
+    assert "Start um 12:11" in st["grund"]
+
+    asyncio.run(loop.tick(T0 + timedelta(minutes=12)))            # nach T_start
+    assert goe.charging
+    assert loop.status()["strom_a"] == 16 and loop.status()["phasen"] == 3
+
+    skoda.soc_pct = 50                                            # Ziel erreicht
+    asyncio.run(loop.tick(T0 + timedelta(minutes=13)))
+    assert loop.mode == "Nur-PV" and loop.zielauftrag is None
+    assert loop.status()["zielladung"] is None
 
 
 def test_entladegrenze_faellt_am_ladeende_weg(tmp_path):

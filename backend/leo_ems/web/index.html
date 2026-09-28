@@ -898,7 +898,19 @@
         <button data-m="PV+Min">PV+Min</button>
         <button data-m="PV+Batterie" title="Schnellladen ohne Netzbezug: PV und Hausbatterie, bis zur Batterie-Reserve">PV+Batterie</button>
         <button data-m="Schnell">Schnell</button>
+        <button data-m="Zielladung" title="Spät starten, dann voll: lädt ab dem spätesten Start mit voller Leistung, damit das Ziel zur Uhrzeit erreicht ist">Zielladung</button>
         <button data-m="Aus">Aus</button>
+      </div>
+      <!-- Zielladung (v0.19.0): der Auftrag gehört zum Modus und geht mit ihm in
+           einem Request raus — ohne Ziel lehnt die API den Modus ab. -->
+      <div class="sub" style="margin:.7rem 0; display:flex; align-items:center; gap:.5rem; flex-wrap:wrap">
+        <span>Zielladung bis</span>
+        <input type="time" id="ziel-zeit" value="07:30">
+        <span>auf</span>
+        <input type="number" id="ziel-soc" min="1" max="100" value="80" style="width:4.5rem">
+        <span>%</span>
+        <button class="btn ghost" id="ziel-start">Starten</button>
+        <span id="ziel-info"></span>
       </div>
       <div class="sub" style="margin:.7rem 0; display:flex; align-items:center; gap:.5rem; flex-wrap:wrap">
         <span>Hausbatterie im Modus „Schnell" mitnutzen</span>
@@ -1850,6 +1862,7 @@ function render(st) {
   $("s-grund").textContent = st.grund || "–";
 
   for (const b of $("modes").children) b.classList.toggle("active", b.dataset.m === st.modus);
+  renderZiel(st.zielladung);
   renderPhasen();
 }
 
@@ -1978,9 +1991,37 @@ $("toggle-ro").onclick = async () => {
 };
 
 for (const b of $("modes").children) b.onclick = async () => {
+  if (b.dataset.m === "Zielladung") return zielladungStarten();
   await api("api/v1/mode", { method: "PUT", body: JSON.stringify({ modus: b.dataset.m }) });
   poll();
 };
+
+// --- Zielladung (v0.19.0) ------------------------------------------------------
+// Eine Ablehnung (Ziel über dem Ladelimit, Zeit unlesbar) bleibt stehen, bis der
+// nächste Versuch klappt — sonst überschriebe der nächste Poll sie nach Sekunden.
+async function zielladungStarten() {
+  const body = { modus: "Zielladung", ziel_zeit: $("ziel-zeit").value,
+                 ziel_soc: Number($("ziel-soc").value) };
+  try {
+    await api("api/v1/mode", { method: "PUT", body: JSON.stringify(body) });
+    $("ziel-info").classList.remove("err");
+  } catch (e) {
+    let text = String(e.message || e);
+    try { text = JSON.parse(text).detail || text; } catch {}
+    $("ziel-info").textContent = "nicht gestartet: " + text;
+    $("ziel-info").classList.add("err");
+  }
+  poll();
+}
+$("ziel-start").onclick = zielladungStarten;
+
+function renderZiel(z) {
+  if ($("ziel-info").classList.contains("err")) return;
+  const uhr = s => (s ? s.slice(11, 16) : "–");
+  $("ziel-info").textContent = !z ? ""
+    : z.gestartet ? `lädt voll: ${z.soc_ziel} % bis ${uhr(z.zeit)}`
+    : `Start ${uhr(z.start)} · ${z.soc_ziel} % bis ${uhr(z.zeit)}`;
+}
 
 // --- Laderegeln ---------------------------------------------------------------
 function tagTags(container, aktive, klickbar) {

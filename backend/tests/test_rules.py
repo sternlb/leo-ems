@@ -2,9 +2,11 @@
 
 from datetime import datetime, time
 
+import pytest
+
 from leo_ems.config import RegelConfig
 from leo_ems.planner import ChargingRule, naechste_abfahrt, plane_garantieladung
-from leo_ems.planner.rules import default_rule
+from leo_ems.planner.rules import Zielauftrag, default_rule, entscheide_zielladung, ziel_zeitpunkt
 
 CFG = RegelConfig()
 MO_FR = frozenset(range(5))
@@ -87,3 +89,57 @@ def test_garantie_uebersteuert_aus_modus():
     plan = plane_garantieladung([default_rule()], soc_ist_pct=30, now=MITTWOCH_ABEND, cfg=CFG)
     assert plan.garantie_aktiv(datetime(2026, 7, 16, 6, 0), soc_ist_pct=30)      # nach t_start, unter Ziel
     assert not plan.garantie_aktiv(datetime(2026, 7, 16, 6, 0), soc_ist_pct=52)  # Ziel erreicht
+
+
+# --- Modus „Zielladung": spät starten, dann voll (v0.19.0) --------------------
+def auftrag_50_um_0730(**kw) -> Zielauftrag:
+    return Zielauftrag(zeit=datetime(2026, 7, 16, 7, 30), soc_ziel_pct=kw.get("soc", 50))
+
+
+def test_zielladung_wartet_bis_zum_spaetesten_start():
+    """Leos Festlegung: bis T_start gar nicht laden, danach voll. Dieselbe Rechnung
+    wie die Garantieladung — SoC 30 % → 50 % um 07:30 ⇒ Start 05:41."""
+    auftrag = auftrag_50_um_0730()
+    e = entscheide_zielladung(auftrag, 30, MITTWOCH_ABEND, CFG)
+    assert not e.laden and not e.beendet
+    assert e.t_start.strftime("%H:%M") == "05:41"
+    assert "05:41" in e.grund
+    assert entscheide_zielladung(auftrag, 30, datetime(2026, 7, 16, 5, 42), CFG).laden
+
+
+def test_zielladung_bleibt_gestartet():
+    """Lädt das Auto effizienter als geplant, rutscht T_start beim Nachrechnen
+    nach hinten — die Ladung darf deshalb nicht wieder abschalten."""
+    auftrag = auftrag_50_um_0730()
+    assert entscheide_zielladung(auftrag, 30, datetime(2026, 7, 16, 5, 42), CFG).laden
+    # 20 Minuten später schon 45 %: neu gerechnet läge der Start erst bei ~06:52
+    assert entscheide_zielladung(auftrag, 45, datetime(2026, 7, 16, 6, 2), CFG).laden
+
+
+def test_zielladung_endet_am_ziel_und_an_der_zielzeit():
+    auftrag = auftrag_50_um_0730()
+    assert entscheide_zielladung(auftrag, 50, datetime(2026, 7, 16, 6, 0), CFG).beendet
+    # Zielzeit vorbei: Schluss, auch wenn das Ziel fehlt
+    e = entscheide_zielladung(auftrag, 40, datetime(2026, 7, 16, 7, 30), CFG)
+    assert e.beendet and not e.laden
+
+
+def test_zielladung_wird_auf_das_ladelimit_gedeckelt():
+    """Wie die Garantieladung (Issue #9): ein Ziel von 95 % endet an der Schutzgrenze."""
+    auftrag = auftrag_50_um_0730(soc=95)
+    assert entscheide_zielladung(auftrag, 80, datetime(2026, 7, 16, 6, 0), CFG).beendet
+
+
+def test_zielladung_ohne_fahrzeug_soc_laedt_sofort():
+    e = entscheide_zielladung(auftrag_50_um_0730(), None, MITTWOCH_ABEND, CFG)
+    assert e.laden and "unbekannt" in e.grund
+
+
+def test_ziel_zeitpunkt_nimmt_das_naechste_vorkommen():
+    assert ziel_zeitpunkt("07:30", MITTWOCH_ABEND) == datetime(2026, 7, 16, 7, 30)   # morgen
+    assert ziel_zeitpunkt("23:15", MITTWOCH_ABEND) == datetime(2026, 7, 15, 23, 15)  # heute noch
+    assert ziel_zeitpunkt("2026-07-18T09:00", MITTWOCH_ABEND) == datetime(2026, 7, 18, 9, 0)
+    with pytest.raises(ValueError):
+        ziel_zeitpunkt("2026-07-14T09:00", MITTWOCH_ABEND)
+    with pytest.raises(ValueError):
+        ziel_zeitpunkt("morgen", MITTWOCH_ABEND)

@@ -114,8 +114,9 @@ enthalten keine Geheimnisse.
 
 ## Neue/geänderte API
 
-- `PUT /api/v1/mode` — `{"modus": "Nur-PV|PV+Min|Schnell|Aus", "fahrzeug_limit_soc": 0–100?}`
-  setzt den Modus live in der Regelschleife (vorher nur intern).
+- `PUT /api/v1/mode` — `{"modus": "Nur-PV|PV+Min|PV+Batterie|Schnell|Zielladung|Aus", "fahrzeug_limit_soc": 0–100?, "ziel_zeit": "HH:MM"?, "ziel_soc": 1–100?}`
+  setzt den Modus live in der Regelschleife (vorher nur intern). `ziel_zeit` und
+  `ziel_soc` sind bei „Zielladung" Pflicht (seit v0.19.0).
 - `GET /api/v1/status` — erweitert um Leistungsbilanz + `phasen_info` (s. o.)
   und seit v0.4.0 um `wp` (Wärmepumpe, zweigeteilt `warmwasser`/`heizkreis`).
   Seit v0.5.0 enthält `wp` zusätzlich `laeuft` (bool): läuft die Anlage gerade?

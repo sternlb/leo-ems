@@ -41,16 +41,25 @@ P_überschuss = P_lade_ist − P_netz − P_residual            (verfügbare Lei
 - **Batterieentladung** wird vom Überschuss **abgezogen** (seit v0.9.0, siehe §5.1) — sonst sähe die Wallbox eine Batterie-Deckung als PV und speiste sich selbst aus der Hausbatterie.
 - Berechnung im **Regelintervall 10 s**, gleitender Mittelwert über 3 Messungen gegen Flackern. Je Budget-Reihe ein eigenes Fenster, sonst mischt ein Moduswechsel drei Ticks lang zwei Größen.
 
-**Zweites Budget für „PV+Batterie"** ⚡ *neu v0.10.0* (§3, Issue #11): Dort entfällt der Batterie-Term **ganz** — kein Vorrang-Zuschlag und kein Entladungs-Abzug:
+**Zweites Budget für „PV+Batterie"** ⚡ *neu v0.10.0, korrigiert v0.19.0* (§3, Issue #11): Dort entfällt der Batterie-Term — kein Vorrang-Zuschlag und kein Entladungs-Abzug —, dafür kommt die **Kopffreiheit** der Batterie dazu:
 
 ```
-P_budget_batt = P_lade_ist − P_netz − P_residual
+P_budget_batt = P_lade_ist − P_netz − P_residual + max(0, P_kappe + P_batterie)
 ```
+
+`P_kappe` ist die Leistung, die die Batterie ans Auto abgeben darf (`batt_schnell_max_w`, 5.000 W — dieselbe Grenze, die das EMS bei der Freigabe in die E3DC schreibt). `P_kappe + P_batterie` ist, was sie über die laufende Entladung hinaus noch hergibt; lädt sie gerade, kommt die Ladeleistung dazu.
+
+⚠️ **Bis v0.18 fehlte die Kopffreiheit, und der Modus lud ohne PV nie** (Leo, 2026-09-13). Die E3DC hält den Netzbezug selbst auf ≈ 0, das Budget stand bei −100 W und kam nie über die Einschaltschwelle. Mit PV klappte der Start über die Einspeisung, deshalb fiel es nicht auf.
+
+**Gelernte Kappe:** Liefert die Anlage weniger als `batt_schnell_max_w`, steht beim Laden Netzbezug an. Über 200 W Bezug gilt die gemessene Entladung als Kappe; ohne Bezug wächst sie um 100 W je Tick zurück Richtung Konfiguration. Gelernt wird nur, solange die Freigabe tatsächlich besteht.
+
+Die folgende Begründung gilt unverändert für den Wegfall des Batterie-Terms; mit der Kopffreiheit liegt der Fixpunkt bei der Batterie an ihrer Kappe:
 
 Das ist die Leistung, die der Standort bei `P_netz ≈ P_residual` insgesamt liefern kann, PV und Batterie zusammen, ohne sie trennen zu müssen. Der Abzug wäre hier falsch herum: die Batterie deckt, das Budget sänke, der Ladestrom fiele, die Batterie deckte weniger — die Ladung regelte sich selbst herunter. Ohne den Term ist die Formel **stationär selbstkonsistent** (dieselbe Überlegung wie bei der Entladegrenze in §5.1) und begrenzt sich von allein: stößt die Batterie an ihre Entladegrenze, wird `P_netz` positiv und das Budget fällt.
 
 **Akzeptanz:** Bei P_netz = −3.000 W (Einspeisung), P_lade_ist = 0, SoC_bat ≥ 25 % ⇒ P_überschuss = 2.900 W.
-**Akzeptanz:** Auto zieht 5.000 W, davon 3.000 W aus der Batterie, P_netz = 0 ⇒ P_überschuss = 1.900 W, P_budget_batt = 4.900 W.
+**Akzeptanz:** Auto zieht 5.000 W, davon 3.000 W aus der Batterie, P_netz = 0 ⇒ P_überschuss = 1.900 W, P_budget_batt = 6.900 W (4.900 W + 2.000 W Kopffreiheit).
+**Akzeptanz:** Nachts, Haus 500 W aus der Batterie, P_netz = 0, Auto steht ⇒ P_budget_batt = 4.400 W; PV+Batterie startet nach der Einschaltverzögerung.
 
 ## 3. Lademodi (REQ-005)
 
@@ -59,8 +68,11 @@ Das ist die Leistung, die der Standort bei `P_netz ≈ P_residual` insgesamt lie
 | **Aus** | Wallbox gesperrt. Ausnahme: aktive Garantieladung (§4.3) hat Vorrang und meldet dies sichtbar (REQ-050). |
 | **Nur-PV** | Laden ausschließlich aus P_überschuss. Kein Überschuss ⇒ kein Laden. |
 | **PV+Min** | Wie Nur-PV, aber nie unter 6 A 1-phasig (≈ 1,4 kW) — Differenz ggf. aus Netz/Batterie. |
-| **PV+Batterie** ⚡ *neu v0.10.0* | „Schnellladen ohne Netzbezug": wie Nur-PV, aber geregelt gegen PV **plus** Hausbatterie. Untergrenze ist `soc_reserve_pct`; darunter verhält sich der Modus wie Nur-PV. |
+| **PV+Batterie** ⚡ *neu v0.10.0, korrigiert v0.19.0* | „Schnellladen ohne Netzbezug": wie Nur-PV, aber geregelt gegen PV **plus** Hausbatterie — **auch ohne PV**, dann allein aus der Batterie (§2). Untergrenze ist `soc_reserve_pct`; darunter verhält sich der Modus wie Nur-PV. |
 | **Schnell** | Sofort maximale Leistung (16 A, 3-phasig ≈ 11 kW), Herkunft egal. Ob die Hausbatterie mitspeisen darf, steuert `schnell_batt_nutzen` (Default aus). |
+| **Zielladung** ⚡ *neu v0.19.0* | Einmaliger Auftrag „Ladestand Y bis Uhrzeit X". **Spät starten, dann voll** (Leo, 2026-09-13): bis `T_start` wird nicht geladen, auch nicht aus PV; ab dort wie „Schnell". Ziel erreicht oder X vorbei ⇒ zurück auf Nur-PV. |
+
+**Zu „Zielladung":** `T_start` nach der Planungsrechnung aus §4.3, mit Y statt `SoC_min`, gedeckelt auf das Fahrzeug-Ladelimit. Die API lehnt ein höheres Ziel ab, statt still zu deckeln. Einmal gestartet, bleibt die Ladung an, bis Y erreicht ist: Lädt das Auto effizienter als η, rutscht `T_start` beim Nachrechnen nach hinten, und ohne Merker schaltete die Ladung ab und wieder ein. Nach X wird nicht weitergeladen, auch wenn Y fehlt — ein Auftrag ohne Frist wäre ein „Schnell", der sich nicht abstellt. Ohne Fahrzeug-SoC lässt sich kein Start rechnen, dann wird sofort voll geladen, bis X. Die Garantieladung übersteuert auch diesen Modus. Der Auftrag lebt wie der Modus nur im Speicher; nach einem Neustart steht das EMS auf Nur-PV.
 
 Default-Modus: **Nur-PV** (Baseline). Umschaltung über App (§9) und HA; Wechsel wirkt innerhalb eines Regelintervalls.
 

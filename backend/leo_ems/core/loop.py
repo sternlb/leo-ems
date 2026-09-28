@@ -25,6 +25,8 @@ from ..planner import (
     plane_garantieladung,
     verbraucher_reihenfolge,
 )
+from ..planner.rules import Zielauftrag, ZielEntscheid, entscheide_zielladung
+from ..planner.surplus import naechste_batt_kappe
 from ..energy import Energiezaehler
 from ..ha_export import HaSensorExport
 from ..safety import SafetyGuard
@@ -64,6 +66,12 @@ class ControlLoop:
         # Moduswechsel drei Ticks lang zwei Größen mischen.
         self._fenster: dict[str, list[float]] = {}
         self._batt_reserve_erreicht = False   # Hysterese an soc_reserve_pct (Issue #11)
+        # Was die Hausbatterie in PV+Batterie wirklich hergibt (v0.19.0): startet
+        # bei `batt_schnell_max_w` und sinkt, wenn die Anlage vorher sättigt.
+        self._batt_kappe_w = float(cfg.batt_schnell_max_w)
+        # Auftrag des Modus „Zielladung" (v0.19.0). Die API setzt ihn zusammen
+        # mit dem Modus; endet er, fällt der Modus auf Nur-PV zurück.
+        self.zielauftrag: Zielauftrag | None = None
         self._last_read: dict[str, datetime] = {}    # letzte erfolgreiche Lesung je Adapter (Tick-Zeit)
         self._geraete: dict[str, dict] = {}          # Lese-Gesundheit je Adapter (Diagnose)
         self._limit_hw_w: int | None = None   # zuletzt an die E3DC geschriebene Grenze
@@ -152,19 +160,11 @@ class ControlLoop:
             p_lade, e_data["p_netz_w"], e_data["p_batterie_w"], e_data["soc_batterie_pct"], self.cfg
         )
         surplus = self._glätten(surplus_raw, "pv")
-        # Zweites Budget für den Modus PV+Batterie (Issue #11): dasselbe Messbild,
-        # nur ohne den Batterie-Term — also PV und Batterie zusammen.
-        budget_batt = self._glätten(
-            berechne_ueberschuss(
-                p_lade, e_data["p_netz_w"], e_data["p_batterie_w"],
-                e_data["soc_batterie_pct"], self.cfg, mit_batterie=True,
-            ),
-            "batt",
-        )
 
         # 6) Garantieladung gegen die Regelliste (Spec §4.3)
         plan = plane_garantieladung(self.store.list_rules(), soc_v if soc_v is not None else 100, now, self.cfg)
         garantie = bool(plan and soc_v is not None and plan.garantie_aktiv(now, soc_v))
+        ziel = self._zielladung(now, soc_v)   # None außerhalb des Modus „Zielladung"
 
         # 7) Zuteilung des Überschusses — die Reihenfolge kommt aus der
         #    Prioritätenliste (Issue #16, docs/priorisierung.md).
@@ -207,9 +207,25 @@ class ControlLoop:
         # (Issue #11). `batt_verfuegbar` schneidet die Freigabe an der Reserve ab;
         # der Modus fällt dann auf reines PV-Laden zurück.
         batt_verfuegbar = self._batt_verfuegbar(e_data["soc_batterie_pct"])
-        ev_budget = verteilbar
-        if self.mode == "PV+Batterie" and batt_verfuegbar:
-            ev_budget = budget_batt + wp_boost_w
+        pv_batterie = self.mode == "PV+Batterie" and batt_verfuegbar
+        # Die Kappe lernt nur, solange die Batterie wirklich ans Auto freigegeben
+        # ist — Netzbezug in einem anderen Modus sagt nichts über sie aus.
+        self._batt_kappe_w = (
+            naechste_batt_kappe(self._batt_kappe_w, e_data["p_netz_w"], e_data["p_batterie_w"], self.cfg)
+            if pv_batterie else float(self.cfg.batt_schnell_max_w)
+        )
+        # Budget PV + Batterie (Issue #11, Kopffreiheit seit v0.19.0). Die Reihe
+        # wird in jedem Tick fortgeschrieben, damit nach einem Moduswechsel kein
+        # halb gefülltes Glättungsfenster regelt.
+        budget_batt = self._glätten(
+            berechne_ueberschuss(
+                p_lade, e_data["p_netz_w"], e_data["p_batterie_w"],
+                e_data["soc_batterie_pct"], self.cfg, mit_batterie=True,
+                batt_kappe_w=self._batt_kappe_w,
+            ),
+            "batt",
+        )
+        ev_budget = budget_batt + wp_boost_w if pv_batterie else verteilbar
 
         connected = goe_data.get("connected", False) if goe_data else False
 
@@ -219,7 +235,7 @@ class ControlLoop:
         # Uhrzeit und keine Optimierung. Beides steht über der Liste.
         namen = [n for n, _ in reihenfolge]
         wallbox_zuerst = (
-            self.mode in ("Schnell", "PV+Batterie") or garantie
+            self.mode in ("Schnell", "PV+Batterie", "Zielladung") or garantie
             or "warmwasser" not in namen
             or namen.index("wallbox") < namen.index("warmwasser")
         )
@@ -229,6 +245,7 @@ class ControlLoop:
                 now, surplus_w=budget_w, connected=connected, mode=self.mode,
                 guarantee_active=garantie, soc_fahrzeug=soc_v,
                 vehicle_limit_soc=self.vehicle_limit_soc, batt_verfuegbar=batt_verfuegbar,
+                ziel_laden=bool(ziel and ziel.laden), ziel_grund=ziel.grund if ziel else "",
             )
 
         wp_topf = topf_w(schwelle.get("warmwasser", self.cfg.priority_soc_pct))
@@ -316,6 +333,8 @@ class ControlLoop:
             "p_haus_w": round(max(0.0, p_haus)),
             "p_haus_gesamt_w": round(max(0.0, p_haus) + p_lade),
             "garantieladung": garantie,
+            # Auftrag des Modus „Zielladung" — die App zeigt Ziel und Startzeit.
+            "zielladung": self._ziel_status(ziel),
             # Entladegrenze: `entladesperre` bleibt das grobe Ja/Nein für die
             # Anzeige, `entladelimit_*` zeigt, wie viel die Batterie decken darf.
             "entladesperre": self.guard.active("e3dc_entladesperre", now),
@@ -478,6 +497,41 @@ class ControlLoop:
             frei = self.guard.validate_battery_discharge(soc_batt)
         self._batt_reserve_erreicht = not frei
         return frei
+
+    def _zielladung(self, now: datetime, soc_v: float | None) -> ZielEntscheid | None:
+        """Auftrag des Modus „Zielladung" für diesen Tick auswerten (v0.19.0).
+
+        Ist er erfüllt oder die Zielzeit vorbei, endet er hier: Der Modus fällt
+        auf Nur-PV zurück, damit das Auto nicht bis zum nächsten Klick in einem
+        Modus steht, der nichts mehr zu tun hat. Der Wechsel steht im Protokoll —
+        sonst sähe er aus wie ein Bedienfehler.
+        """
+        if self.mode != "Zielladung":
+            self.zielauftrag = None
+            return None
+        if self.zielauftrag is None:
+            # Die API setzt den Modus nur mit Auftrag. Ein Modus ohne Ziel wüsste
+            # trotzdem nicht, wann er laden soll — also zurück auf den Default.
+            self.mode = "Nur-PV"
+            self.store.log_decision(now, "Zielladung ohne Auftrag — zurück auf Nur-PV", {}, "-", "zielladung")
+            return None
+        entscheid = entscheide_zielladung(self.zielauftrag, soc_v, now, self.cfg)
+        if entscheid.beendet:
+            self.store.log_decision(now, entscheid.grund, {"soc_v": soc_v}, "modus_nur_pv", "zielladung")
+            self.mode = "Nur-PV"
+            self.zielauftrag = None
+            return None
+        return entscheid
+
+    def _ziel_status(self, ziel: ZielEntscheid | None) -> dict | None:
+        if self.zielauftrag is None:
+            return None
+        return {
+            "zeit": self.zielauftrag.zeit.isoformat(timespec="minutes"),
+            "soc_ziel": self.zielauftrag.soc_ziel_pct,
+            "start": ziel.t_start.isoformat(timespec="minutes") if ziel and ziel.t_start else None,
+            "gestartet": self.zielauftrag.gestartet,
+        }
 
     def _glätten(self, wert: float, reihe: str = "pv") -> float:
         fenster = self._fenster.setdefault(reihe, [])

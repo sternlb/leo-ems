@@ -2,8 +2,9 @@
 
 from leo_ems.config import RegelConfig
 from leo_ems.planner import berechne_ueberschuss
+from leo_ems.planner.surplus import naechste_batt_kappe
 
-CFG = RegelConfig()  # Baseline-Defaults: residual 100 W, prioritySoc 25 %
+CFG = RegelConfig()  # Baseline-Defaults: residual 100 W, prioritySoc 25 %, batt_schnell_max_w 5000 W
 
 
 def test_akzeptanz_spec_2():
@@ -41,28 +42,53 @@ def test_batterieentladung_ist_kein_ueberschuss():
     assert berechne_ueberschuss(1380, 800, 0, 60, CFG) == 480
 
 
-# --- Budget für den Modus PV+Batterie (Issue #11) ----------------------------
-def test_mit_batterie_ignoriert_den_batterie_term_in_beiden_vorzeichen():
-    """Genau umgekehrt zum Test darüber: hier IST die Entladung Budget."""
-    # Entladung: 1380 W Wallbox, davon 800 W aus der Batterie
-    assert berechne_ueberschuss(1380, 0, -800, 60, CFG, mit_batterie=True) == 1280
-    # Ladung: der Zuschlag ab prioritySoc entfällt ebenfalls, er steckt schon
-    # im Netz-Term — 2000 W wandern in die Batterie, das Netz zeigt sie an
-    assert berechne_ueberschuss(0, -3000, 2000, 61, CFG, mit_batterie=True) == 2900
+# --- Budget für den Modus PV+Batterie (Issue #11, korrigiert v0.19.0) ---------
+def test_mit_batterie_startet_ohne_pv():
+    """Leos Fehlerbild (2026-09-13): PV+Batterie lud nicht, solange keine PV lief.
+
+    Ohne Sonne hält die E3DC den Netzbezug selbst auf ≈ 0 und deckt das Haus aus
+    der Batterie. Ein Budget nur aus dem Netzpunkt stand damit bei −100 W, die
+    Einschaltschwelle (1,4 kW) wurde nie erreicht.
+    """
+    # Nacht: Haus zieht 500 W aus der Batterie, Netz ausgeglichen, Auto steht
+    budget = berechne_ueberschuss(0, 0, -500, 60, CFG, mit_batterie=True)
+    assert budget == 4400                     # 5000 Kappe − 500 Hauslast − 100 residual
+    assert budget >= CFG.min_current_a * 230  # über der Einschaltschwelle
+
+
+def test_mit_batterie_zaehlt_die_kopffreiheit_in_beiden_vorzeichen():
+    """Genau umgekehrt zum Entladungs-Test oben: hier IST die Batterie Budget."""
+    # Entladung: 1380 W Wallbox, davon 800 W aus der Batterie → 4200 W Luft
+    assert berechne_ueberschuss(1380, 0, -800, 60, CFG, mit_batterie=True) == 5480
+    # Ladung: 2000 W wandern in die Batterie — die kann das Auto ebenfalls haben
+    assert berechne_ueberschuss(0, -3000, 2000, 61, CFG, mit_batterie=True) == 9900
 
 
 def test_mit_batterie_ist_stationaer_selbstkonsistent():
-    """Das Budget darf sich nicht selbst wegregeln (der Ratchet aus v0.9.0).
+    """Das Budget darf sich weder selbst wegregeln (v0.9.0) noch über die Kappe wachsen.
 
-    Auto zieht 5 kW, davon 2 kW PV und 3 kW Batterie → Netz ≈ 0. Rechnet man das
-    Ergebnis zurück in denselben Zustand, muss dasselbe Budget herauskommen.
+    Fixpunkt ist die Batterie an ihrer Kappe: Auto 6,9 kW, davon 2 kW PV und
+    4,9 kW Batterie. Rechnet man das Ergebnis zurück in denselben Zustand, muss
+    dasselbe Budget herauskommen.
     """
-    budget = berechne_ueberschuss(5000, 0, -3000, 60, CFG, mit_batterie=True)
-    assert budget == 4900
-    assert berechne_ueberschuss(4900, 0, -2900, 60, CFG, mit_batterie=True) == 4800
+    assert berechne_ueberschuss(6900, 0, -4900, 60, CFG, mit_batterie=True) == 6900
 
 
 def test_mit_batterie_faellt_wenn_die_batterie_am_deckel_ist():
-    """Selbstbegrenzung: stößt die Batterie an ihre Grenze, wird Netzbezug
-    sichtbar und das Budget sinkt — ohne Sonderfall im Code."""
-    assert berechne_ueberschuss(5000, 1200, -3000, 60, CFG, mit_batterie=True) == 3700
+    """Selbstbegrenzung: an der Kappe gibt es keine Kopffreiheit mehr, jeder
+    Netzbezug senkt das Budget — ohne Sonderfall im Code."""
+    assert berechne_ueberschuss(7000, 1200, -5000, 60, CFG, mit_batterie=True) == 5700
+    # Liefert die Anlage weniger als konfiguriert, rechnet das Budget mit der gelernten Kappe
+    assert berechne_ueberschuss(5000, 1200, -3000, 60, CFG, mit_batterie=True,
+                                batt_kappe_w=3000) == 3700
+
+
+def test_batt_kappe_lernt_aus_netzbezug():
+    """Sättigt die Anlage unter `batt_schnell_max_w`, zeigt sich das als Netzbezug
+    bei laufender Entladung — genau diese Entladung ist dann die Kappe."""
+    assert naechste_batt_kappe(5000, 1200, -3000, CFG) == 3000
+    # ohne Bezug wächst sie gedämpft zurück, nie über die Konfiguration
+    assert naechste_batt_kappe(3000, 0, -3000, CFG) == 3100
+    assert naechste_batt_kappe(4950, 0, -3000, CFG) == 5000
+    # Bezug im Rauschen des Zählers zählt nicht
+    assert naechste_batt_kappe(5000, 150, -3000, CFG) == 5000

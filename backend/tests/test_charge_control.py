@@ -203,6 +203,31 @@ def test_pv_batterie_pausiert_wie_nur_pv():
     assert not cmd.charging and cmd.state == ChargeState.PAUSIERT
 
 
+# --- Modus Zielladung (v0.19.0) ----------------------------------------------
+def ziel(ctrl, surplus, laden, grund):
+    return ctrl.update(s(0), surplus_w=surplus, connected=True, mode="Zielladung",
+                       guarantee_active=False, vehicle_limit_soc=100,
+                       ziel_laden=laden, ziel_grund=grund)
+
+
+def test_zielladung_wartet_auch_bei_ueberschuss():
+    """Vor dem Start bleibt die Wallbox aus — der Modus lädt nicht nebenher aus PV."""
+    cmd = ziel(ChargeController(CFG), 5000, False, "Zielladung: Start um 05:41")
+    assert not cmd.charging and cmd.reason == "Zielladung: Start um 05:41"
+
+
+def test_zielladung_laedt_voll_wie_schnell():
+    cmd = ziel(ChargeController(CFG), 0, True, "Zielladung: 80 % bis 07:30")
+    assert cmd.charging and cmd.current_a == 16 and cmd.phases == 3
+    assert cmd.netz_gewollt is True and cmd.batt_freigabe is False
+    assert cmd.reason.startswith("Zielladung: 80 % bis 07:30 (max. Leistung")
+
+
+def test_zielladung_ohne_angabe_laedt_nicht():
+    """Ein vergessenes Argument lässt das Auto stehen, statt Netzstrom zu ziehen."""
+    assert not upd(ChargeController(CFG), 0, 5000, mode="Zielladung").charging
+
+
 def test_phase_diagnose_entprellung():
     """REQ-050: Während der 60-s-Entprellung 1p→3p ist der Grund samt Fortschritt sichtbar."""
     ctrl = ChargeController(CFG)

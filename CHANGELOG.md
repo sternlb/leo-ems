@@ -8,6 +8,44 @@ sie im Update-Dialog an. Ohne sie meldet Home Assistant
 Ausführliche Begründungen zu jeder Änderung stehen in den Specs (`specs/`) und in
 der Projektnotiz im Second Brain.
 
+## 0.19.0
+
+**PV+Batterie lädt jetzt auch ohne Sonne.**
+
+*Der Fehler.* Im Modus „PV+Batterie" lud die Wallbox nicht, solange die PV
+nichts lieferte (Leo, 2026-09-13). Gedacht war der Modus aber so, dass die
+Hausbatterie das Auto auch allein laden darf.
+
+*Die Ursache.* Das Budget des Modus bestand nur aus dem, was am Netzpunkt
+gerade fließt. Ohne PV hält die E3DC den Netzbezug selbst auf null und deckt das
+Haus aus der Batterie. Das Budget stand damit bei −100 W und kam nie über die
+Einschaltschwelle von 1,4 kW; die Batterie tauchte darin erst auf, wenn das Auto
+schon lud. Mit Sonne klappte der Start über die Einspeisung, deshalb blieb der
+Fehler seit v0.10.0 unbemerkt — alle Tests liefen mit Einspeisung.
+
+*Die Behebung.* Das Budget rechnet jetzt die Kopffreiheit der Batterie mit ein:
+die Leistung, die sie über die laufende Entladung hinaus noch abgeben darf
+(`batt_schnell_max_w`, Default 5 kW). Nachts mit 500 W Hauslast sind das 4,4 kW,
+die Ladung startet nach der üblichen Einschaltverzögerung. Die Rechnung bleibt
+selbstbegrenzend: an der Kappe gibt es keine Kopffreiheit mehr, jeder Netzbezug
+senkt das Budget. Liefert die Anlage weniger als eingestellt, merkt das EMS das
+am Netzbezug und rechnet mit der gemessenen Entladung weiter.
+
+**Neuer Lademodus „Zielladung": Ladestand Y bis Uhrzeit X.**
+
+Ein einmaliger Auftrag, eingestellt direkt unter den Modus-Knöpfen. Nach Leos
+Festlegung *spät starten, dann voll*: Bis zum spätesten Start lädt die Wallbox
+nicht, danach mit voller Leistung wie im Modus „Schnell" — inklusive des
+Schalters für die Hausbatterie. Die Startzeit rechnet das EMS wie bei der
+Garantieladung (77 kWh, η = 0,9, 11 kW, 15 Minuten Puffer) und zeigt sie in der
+App an.
+
+Einmal gestartet, bleibt die Ladung an, bis das Ziel erreicht ist. Ist das Ziel
+erreicht oder die Uhrzeit vorbei, fällt der Modus von selbst auf Nur-PV zurück.
+Ein Ziel über dem Fahrzeug-Ladelimit lehnt die API mit Klartext ab. Wie der
+Modus selbst lebt der Auftrag nur im Speicher: nach einem Neustart steht das EMS
+wieder auf Nur-PV.
+
 ## 0.18.3
 
 **Eigenes Icon (Issue #3).** Der Store und die Seitenleiste zeigten bisher das

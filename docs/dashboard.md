@@ -22,7 +22,9 @@ technischen Verwandtschaft.
 Die Regel ist nicht „keine Bedienelemente", sondern **keine Zahlen zum
 Einstellen**. Was man im Alltag anfasst, bleibt:
 
-- **Lademodus** — Nur-PV / PV+Min / PV+Batterie / Schnell / Aus
+- **Lademodus** — Nur-PV / PV+Min / PV+Batterie / Schnell / Zielladung / Aus
+- **Zielladung** — Uhrzeit und Ziel-SoC direkt unter den Modus-Knöpfen; daneben
+  steht der geplante Start bzw. „lädt voll" (v0.19.0)
 - **Hausbatterie im Modus „Schnell" mitnutzen** (Schalter)
 - **Warmwasser-Boost** und **Heizkreis-Anhebung** je an/aus (in der
   Wärmepumpen-Kachel, Issue #1)

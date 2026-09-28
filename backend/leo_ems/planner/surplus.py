@@ -8,6 +8,13 @@ from __future__ import annotations
 
 from ..config import RegelConfig
 
+# Netzbezug, ab dem die Hausbatterie im Modus „PV+Batterie" als ausgeschöpft
+# gilt (v0.19.0). Über dem Rauschen des Netzzählers, unter jeder Last, die man
+# auf der Stromrechnung bemerken würde.
+KAPPE_BEZUG_TOLERANZ_W = 200
+# Um so viel darf die gelernte Batterie-Kappe je Tick wieder steigen.
+KAPPE_ANSTIEG_W = 100
+
 
 def berechne_ueberschuss(
     p_lade_ist_w: float,
@@ -18,6 +25,7 @@ def berechne_ueberschuss(
     *,
     mit_batterie: bool = False,
     tor_soc_pct: int | None = None,
+    batt_kappe_w: float | None = None,
 ) -> float:
     """Verfügbare Leistung für den Loadpoint (Spec §2).
 
@@ -27,19 +35,26 @@ def berechne_ueberschuss(
     hat die Hausbatterie Vorrang.
 
     `mit_batterie=True` liefert das Budget für den Modus „PV+Batterie" (Issue
-    #11): dort fällt der Batterie-Term **ganz** weg, übrig bleibt die Leistung,
-    die der Standort bei Netzbezug ≈ `residual_power_w` insgesamt liefern kann —
-    PV und Batterie zusammen, ohne sie trennen zu müssen. Der Abzug der
-    Entladung wäre hier falsch herum: die Batterie deckt, das Budget sänke, der
-    Ladestrom fiele, die Batterie deckte weniger — der Ladevorgang würde sich
-    selbst herunterregeln. Die Formel ohne Batterie-Term ist dagegen stationär
-    selbstkonsistent (dieselbe Überlegung wie in planner/batt_limit.py) und
-    begrenzt sich von allein: stößt die Batterie an ihre Entladegrenze, wird
-    `p_netz_w` positiv und das Budget fällt.
+    #11): PV und Hausbatterie zusammen, ohne Netz. Dazu gehört nicht nur, was
+    gerade fließt, sondern auch die **Kopffreiheit** der Batterie — die Leistung,
+    die sie zusätzlich abgeben könnte (`batt_kappe_w` minus laufende Entladung;
+    lädt sie gerade, kommt die Ladeleistung dazu).
+
+    Bis v0.18 fehlte dieser Term, und der Modus lud ohne PV nie (Leo,
+    2026-09-13): Die E3DC hält den Netzbezug selbst auf ≈ 0, das Budget stand
+    bei −100 W und kam nie über die Einschaltschwelle. Die Batterie tauchte im
+    Budget erst auf, wenn das Auto schon zog — mit PV-Einspeisung klappte der
+    Start, ohne nicht.
+
+    Die Formel ist stationär selbstkonsistent: Fixpunkt ist die Batterie an
+    ihrer Kappe, dort ist die Kopffreiheit null und jeder Netzbezug senkt das
+    Budget. Liefert die Anlage weniger als konfiguriert, lernt die Regelschleife
+    die echte Kappe (`naechste_batt_kappe`).
     """
     ueberschuss = p_lade_ist_w - p_netz_w - cfg.residual_power_w
     if mit_batterie:
-        return ueberschuss
+        kappe = cfg.batt_schnell_max_w if batt_kappe_w is None else batt_kappe_w
+        return ueberschuss + max(0.0, kappe + p_batterie_w)
     # `tor_soc_pct` ist die Schwelle, ab der die Batterie ihre Ladeleistung an
     # diesen Verbraucher abgibt. Sie kommt seit v0.18 aus der Prioritätenliste
     # (Issue #16) und kann je Verbraucher verschieden sein — steht ein zweites
@@ -55,3 +70,23 @@ def berechne_ueberschuss(
         # Überschuss und würde sich selbst aus der Batterie speisen.
         ueberschuss += p_batterie_w
     return ueberschuss
+
+
+def naechste_batt_kappe(
+    kappe_w: float, p_netz_w: float, p_batterie_w: float, cfg: RegelConfig
+) -> float:
+    """Wie viel die Hausbatterie im Modus „PV+Batterie" wirklich abgeben kann.
+
+    Die Kopffreiheit rechnet mit `batt_schnell_max_w` — der Grenze, die das EMS
+    selbst in die E3DC schreibt. Liefert die Anlage weniger (eigene
+    Leistungsgrenze, Temperatur, eine Einstellung in der E3DC), zeigt sich das
+    als Netzbezug bei laufender Entladung. Dann ist die gemessene Entladung die
+    Kappe; ohne Bezug wächst sie gedämpft zurück Richtung Konfiguration.
+
+    Ohne diese Rückkopplung spränge die Kopffreiheit an einer schwächeren
+    Anlage zwischen null und dem vollen Rest hin und her — und der Ladestrom mit.
+    """
+    obergrenze = float(cfg.batt_schnell_max_w)
+    if p_netz_w > KAPPE_BEZUG_TOLERANZ_W:
+        return min(obergrenze, max(0.0, -p_batterie_w))
+    return min(obergrenze, kappe_w + KAPPE_ANSTIEG_W)

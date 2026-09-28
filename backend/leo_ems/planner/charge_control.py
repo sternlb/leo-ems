@@ -184,6 +184,18 @@ class ChargeController:
         return ChargeCommand(True, current_a, phases, self.state, reason,
                              netz_gewollt, batt_freigabe)
 
+    def _volle_leistung(self, grund: str, batt_verfuegbar: bool) -> ChargeCommand:
+        """Maximale Leistung mit gewolltem Netzbezug — Schnell und Zielladung.
+
+        Ob die Hausbatterie zusätzlich mitspeisen darf, ist eine davon
+        unabhängige Einstellung (Issue #11) — deshalb zwei Flags statt eines.
+        """
+        self.phases = 3
+        freigabe = self.cfg.schnell_batt_nutzen and batt_verfuegbar
+        quelle = "PV + Batterie + Netz" if freigabe else "Herkunft egal"
+        return self._charge(self.cfg.max_current_a, 3, f"{grund} (max. Leistung, {quelle})",
+                            netz_gewollt=True, batt_freigabe=freigabe)
+
     # --- Hauptentscheidung -------------------------------------------------
     def update(
         self,
@@ -196,6 +208,8 @@ class ChargeController:
         vehicle_limit_soc: float,
         soc_fahrzeug: float | None = None,
         batt_verfuegbar: bool = True,
+        ziel_laden: bool = False,
+        ziel_grund: str = "",
     ) -> ChargeCommand:
         """Ein Regeltakt.
 
@@ -206,6 +220,11 @@ class ChargeController:
 
         `batt_verfuegbar=False` heißt: die Hausbatterie ist an ihrer Reserve, eine
         Freigabe ans Auto ist gerade nicht zulässig (Issue #11).
+
+        `ziel_laden`/`ziel_grund` gelten nur im Modus „Zielladung": *wann* voll
+        geladen wird, entscheidet die Regelschleife aus Zielzeit und Fahrzeug-SoC
+        (planner/rules.py). Der Default `False` heißt „nicht laden" — ein
+        vergessenes Argument lässt das Auto stehen, statt Netzstrom zu ziehen.
         """
         if not connected:
             self.state = ChargeState.FREI
@@ -229,15 +248,17 @@ class ChargeController:
             return ChargeCommand(False, 0, self.phases, self.state, "Modus Aus")
 
         if mode == "Schnell":
-            self.phases = 3
-            # Der Netzbezug ist hier immer gewollt; ob die Hausbatterie
-            # zusätzlich mitspeisen darf, ist eine davon unabhängige
-            # Einstellung (Issue #11) — deshalb zwei Flags statt eines.
-            freigabe = self.cfg.schnell_batt_nutzen and batt_verfuegbar
-            quelle = "PV + Batterie + Netz" if freigabe else "Herkunft egal"
-            return self._charge(self.cfg.max_current_a, 3,
-                                f"Modus Schnell (max. Leistung, {quelle})",
-                                netz_gewollt=True, batt_freigabe=freigabe)
+            return self._volle_leistung("Modus Schnell", batt_verfuegbar)
+
+        if mode == "Zielladung":
+            # Spät starten, dann voll (Leo, 2026-09-13). Vor dem Start bleibt die
+            # Wallbox aus — auch bei Überschuss: der Modus ist eine Zusage auf
+            # eine Uhrzeit, keine Überschussverwertung.
+            if ziel_laden:
+                return self._volle_leistung(ziel_grund or "Zielladung", batt_verfuegbar)
+            self.state = ChargeState.VERBUNDEN
+            return ChargeCommand(False, 0, self.phases, self.state,
+                                 ziel_grund or "Zielladung: kein Auftrag")
 
         if mode == "PV+Min":
             phases = self._decide_phases(surplus_w, now)

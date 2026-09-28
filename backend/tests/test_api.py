@@ -18,6 +18,7 @@ class FakeLoop:
     def __init__(self, cfg: RegelConfig):
         self.cfg = cfg
         self.mode = "Nur-PV"
+        self.zielauftrag = None
 
     @property
     def vehicle_limit_soc(self) -> int:
@@ -74,6 +75,52 @@ def test_modus_pv_batterie_wird_akzeptiert():
     """Neuer Modus aus Issue #11 — steht im Literal von ModeIn."""
     c = make_client(ingress_host="testclient")
     assert c.put("/api/v1/mode", json={"modus": "PV+Batterie"}).status_code == 200
+
+
+# --- Modus Zielladung (v0.19.0) -----------------------------------------------
+def client_und_loop(cfg: RegelConfig | None = None):
+    cfg = cfg or RegelConfig()
+    loop = FakeLoop(cfg)
+    store = Store(Path(tempfile.mkdtemp()) / "api.db")
+    return TestClient(create_app(store, cfg, TOKEN, control=loop, ingress_host="testclient")), loop
+
+
+def test_zielladung_setzt_den_auftrag():
+    c, loop = client_und_loop()
+    r = c.put("/api/v1/mode", json={"modus": "Zielladung", "ziel_zeit": "07:30", "ziel_soc": 70})
+    assert r.status_code == 200
+    assert loop.mode == "Zielladung"
+    assert loop.zielauftrag.soc_ziel_pct == 70
+    assert loop.zielauftrag.zeit.strftime("%H:%M") == "07:30"
+    assert r.json()["zielladung"]["soc_ziel"] == 70
+
+
+def test_zielladung_ohne_ziel_wird_abgelehnt_und_aendert_nichts():
+    c, loop = client_und_loop()
+    r = c.put("/api/v1/mode", json={"modus": "Zielladung", "ziel_soc": 70})
+    assert r.status_code == 422
+    assert loop.mode == "Nur-PV" and loop.zielauftrag is None
+
+
+def test_zielladung_ueber_dem_ladelimit_wird_abgelehnt():
+    c, loop = client_und_loop()
+    r = c.put("/api/v1/mode", json={"modus": "Zielladung", "ziel_zeit": "07:30", "ziel_soc": 90})
+    assert r.status_code == 400 and "80" in r.json()["detail"]
+    assert loop.mode == "Nur-PV"
+
+
+def test_zielladung_mit_unlesbarer_zeit_wird_abgelehnt():
+    c, loop = client_und_loop()
+    r = c.put("/api/v1/mode", json={"modus": "Zielladung", "ziel_zeit": "gleich", "ziel_soc": 70})
+    assert r.status_code == 400
+    assert loop.mode == "Nur-PV"
+
+
+def test_moduswechsel_verwirft_den_zielauftrag():
+    c, loop = client_und_loop()
+    c.put("/api/v1/mode", json={"modus": "Zielladung", "ziel_zeit": "07:30", "ziel_soc": 70})
+    c.put("/api/v1/mode", json={"modus": "Nur-PV"})
+    assert loop.zielauftrag is None
 
 
 # --- Fahrzeug-Ladelimit: persistent und gedeckelt (Issue #9/#10) --------------

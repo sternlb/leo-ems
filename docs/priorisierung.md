@@ -69,7 +69,7 @@ bevorrechtigten Verbrauchers fließt immer weiter nach unten.
 | Vorrang | Warum |
 |---|---|
 | **Garantieladung** (REQ-003/004) | Sie ist eine Zusage auf eine Uhrzeit, keine Optimierung. Läuft sie, lädt das Auto — unabhängig von der Liste. |
-| **Modus „Schnell" / „PV+Batterie"** | Wer den Modus wählt, hat die Priorität gerade von Hand gesetzt. |
+| **Modus „Schnell" / „PV+Batterie" / „Zielladung"** | Wer den Modus wählt, hat die Priorität gerade von Hand gesetzt. Bei der Zielladung lädt das Auto vor dem Start gar nicht — bis dahin geht der Überschuss an die übrigen Verbraucher. |
 | **Batterie-Reserve** (`soc_reserve_pct`) | Harte Untergrenze, gilt immer. |
 | **Komfortgrenzen der WP** (REQ-012) | Mindesttemperaturen sind kein Überschussthema. |
 
