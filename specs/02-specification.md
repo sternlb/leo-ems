@@ -123,6 +123,8 @@ T_start  = T_ab − T_dauer − 15 min Puffer
 ```
 
 1. Ab Ansteck-Zeitpunkt plant das EMS mit der Forecast.Solar-Prognose: Reicht erwarteter Überschuss vor `T_ab`, bleibt es bei PV-Laden.
+   ⚡ *seit v0.20.0 (Issue #8):* `T_start` ist der späteste Zeitpunkt, für den gilt `E_PV(jetzt → T_start) + 11 kW × (T_ab − 15 min − T_start) ≥ E_fehlt`. PV nach dem Start zählt nicht — ab dort lädt das Auto ohnehin mit voller Leistung. Gerechnet wird vorsichtig: je Zeitpunkt `max(0, P_Prognose − 600 W) × 0,5` (`prognose_grundlast_w`, `prognose_faktor`), und nur in den Modi Nur-PV, PV+Min und PV+Batterie. Jeder Tick rechnet neu: Bleibt die Sonne aus, wandert `T_start` nach vorn. `prognose_aktiv = false` plant wie bis v0.19.
+   **Akzeptanz:** Abfahrt 14:00, 30 → 50 % (17,1 kWh), Prognose 4,6 kW ab 08:00 ⇒ Start 13:10 statt 12:11, rund 11 kWh aus der Sonne.
 2. Spätestens ab `T_start` wird mit maximaler Leistung **netzunabhängig garantiert geladen** („Garantieladung"), bis `SoC_min` erreicht ist — unabhängig vom Modus (auch bei „Aus", sichtbar begründet).
    ⚡ *seit v0.10.0:* `SoC_min` wird vorher auf das Fahrzeug-Ladelimit gedeckelt (§8.3). Weil die Garantieladung alles übersteuert, war sie sonst der Weg, auf dem eine Regel mit `SoC_min = 90 %` das Auto per Netzstrom über die Schutzgrenze zieht. Gedeckelt wird schon in der Planung, damit `E_fehlt` und `T_start` gegen den erreichbaren Wert rechnen.
 3. Oberhalb `SoC_min` wird nur noch PV-Überschuss geladen, bis zum Fahrzeug-Ladelimit `ev_limit_soc` (Default 80 %, gedeckelt durch `hard_limit_ev_max_soc` — §8.3).
@@ -160,8 +162,9 @@ Bis v0.8.0 galt beim Laden eine **harte Sperre** (`max_discharge = 0`). Sie hiel
 ## 6. Prognose (REQ-041)
 
 - Forecast.Solar, zwei Ebenen: **9,23 kWp Ost 22°** + ab Inbetriebnahme **5,64 kWp Ost/West 15°** (als zwei Flächen O+W modelliert).
-- Abruf 1×/h (Rate-Limit Public-Tier), Persistierung der letzten gültigen Prognose.
-- Verwendung: Zielladungsplanung (§4.3); Anzeige in der App (§9).
+- Abruf 1×/h (Rate-Limit Public-Tier), Persistierung der letzten gültigen Prognose (SQLite, Tabelle `ablage`). Nach einem Fehlschlag 30 min Pause, damit ein Ausfall nicht jeden Tick drei Anfragen kostet.
+- Je Anlage getrennt abgefragt (Haus: eine Fläche, Garage: Ost + West), die Planung rechnet mit der Summe.
+- Verwendung: Zielladungsplanung (§4.3); Anzeige im Dashboard je Anlage — heute, davon noch ausstehend, morgen, Spitzenleistung, Kurve über 48 h (§9, Issue #20).
 
 ## 7. Ausfallverhalten (REQ-060) — Fail-Safe-Matrix
 

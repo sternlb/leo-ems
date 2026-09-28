@@ -17,23 +17,61 @@ class SkodaAdapter(DeviceAdapter):
 
     name = "skoda"
 
-    def __init__(self, user: str, password: str, vin: str | None = None):
+    def __init__(self, user: str, password: str, vin: str | None = None, verbinde=None):
         self._user = user
         self._password = password
         self._vin = vin
         self._client = None
+        self._session = None
         self._last: datetime | None = None
+        # Baut Client + HTTP-Session. Austauschbar, damit die Wiederanlauf-Logik
+        # in `_ensure()` ohne echte Cloud testbar ist (Issue #18).
+        self._verbinde = verbinde or self._myskoda_client
+
+    @staticmethod
+    async def _myskoda_client():  # pragma: no cover — echte Cloud
+        from myskoda import MySkoda  # type: ignore
+        import aiohttp
+
+        session = aiohttp.ClientSession()
+        return MySkoda(session), session
 
     async def _ensure(self):
-        if self._client is None:  # pragma: no cover — echte Cloud
-            from myskoda import MySkoda  # type: ignore
-            import aiohttp
+        """Baut die Verbindung auf — und übernimmt sie erst, wenn sie vollständig steht.
 
-            self._session = aiohttp.ClientSession()
-            self._client = MySkoda(self._session)
-            await self._client.connect(self._user, self._password)
-            if self._vin is None:
-                self._vin = (await self._client.list_vehicle_vins())[0]
+        Bis v0.19.0 war `self._client` gesetzt, bevor `connect()` und die
+        VIN-Abfrage liefen. Schlug eine davon fehl, galt der Adapter beim
+        nächsten Tick als fertig, `self._vin` blieb `None`, und jeder weitere
+        Tick fragte `charging/None` ab (400 Bad Request) — bis zum Neustart des
+        Add-ons (Issue #18, Ausfall vom 30.08.2026). Jetzt wird alles lokal
+        aufgebaut; bei einem Fehler, auch bei Abbruch durch die Zeitgrenze der
+        Regelschleife, wird die Session geschlossen und der nächste Tick
+        versucht es von vorn.
+        """
+        if self._client is not None:
+            return
+        client, session = await self._verbinde()
+        try:
+            await client.connect(self._user, self._password)
+            vin = self._vin
+            if vin is None:
+                vins = await client.list_vehicle_vins()
+                if not vins:
+                    raise ConnectionError("Škoda-Konto ohne Fahrzeug — keine VIN gefunden")
+                vin = vins[0]
+        except BaseException:
+            await self._schliessen(session)
+            raise
+        self._client, self._session, self._vin = client, session, vin
+
+    @staticmethod
+    async def _schliessen(session) -> None:
+        if session is None:
+            return
+        try:
+            await session.close()
+        except Exception:
+            pass  # Aufräumen darf den eigentlichen Fehler nicht überdecken
 
     # myskoda hat den Tippfehler im Feldnamen irgendwann korrigiert. Erst gefunden,
     # als die Lesefehler sichtbar wurden (v0.6.2): der Adapter lief seit dem

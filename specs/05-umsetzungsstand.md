@@ -85,21 +85,20 @@ Warmwasser-Seite ist im Realbetrieb bestätigt (siehe REQ-010/013).
 | ID | Umsetzung | Code | Nachweis |
 |---|---|---|---|
 | REQ-040 Gesamterzeugung beider Anlagen | ✅ | `core/loop.py` (`p_pv_w`) | **T** `test_status_enthaelt_energieverteilung_und_phaseninfo` · **L** |
-| REQ-041 Forecast.Solar in der Planung | 🔵 **Adapter fertig, aber nicht verdrahtet** | `devices/forecast.py` | **T** `test_forecast_erwartete_wh_zwischen` — die Regelschleife liest den Adapter **nicht**, die Garantieladung plant ohne Prognose |
+| REQ-041 Forecast.Solar in der Planung | ✅ seit v0.20.0 (Issue #8): Regelschleife liest stündlich, letzte Prognose persistiert (E4), Garantieladung schiebt den Netzstart um die erwartete PV nach hinten | `devices/forecast.py`, `planner/prognose.py`, `planner/rules.py` (`plane_bis`), `core/loop.py` | **T** `test_prognose.py` (Planung mit/ohne Prognose, Modus ohne PV, abschaltbar, Ausfall + Neustart, Anzeige je Anlage) |
 | REQ-042 Sungrow lokal (Modbus) | ✅ Modbus TCP, 192.168.178.51:502, Unit-ID 1 | `devices/sungrow.py` | **T** `test_sungrow.py` (17 Tests: Dekodierung, Rahmenbau, Ende-zu-Ende gegen nachgebauten WiNet-S, Fail-Safe) + **L** am 2026-08-22 gegen die reale Anlage (1302 W AC / 1393 W DC, 12–19 ms je Tick) |
 | REQ-043 70 %: Überschuss lokal verwerten | ✅ (EV + WP) | Ladepfad + `heatpump.py` | **T** indirekt · Annahme „Wechselrichter regelt selbst" bei Inbetriebnahme prüfen |
 
-**Wichtigste Lücke der Stufe 1:** REQ-041. `plane_garantieladung()` bekommt keine
-Prognose übergeben — die Zielladung entscheidet also ohne das Wissen „morgen
-mittag kommen 8 kWh". Genau das war laut `docs/evcc-baseline.md` eine der drei
-Neuerungen gegenüber EVCC.
+~~**Wichtigste Lücke der Stufe 1:** REQ-041~~ → **geschlossen mit v0.20.0.** Die
+Garantieladung rechnet die erwartete PV vor der Abfahrt ein — vorsichtig
+(Grundlast 600 W ab, Faktor 0,5) und nur in den Modi, die PV ins Auto laden.
 
 ## F — Monitoring / Dashboard
 
 | ID | Umsetzung | Code | Nachweis |
 |---|---|---|---|
 | REQ-050 Zustand + Grund sichtbar | ✅ | `charge_control.phase_diagnose`, `/api/v1/status` | **T** `test_phase_diagnose_entprellung`, `…_umschaltsperre`, `…_stabil`, `test_phase_diagnose_entprellung` · **L** |
-| REQ-051 Dashboard Haus + Hauptverbraucher | ✅ Leistung live, Tagesbilanz („Heute") seit v0.14.0 | `web/index.html`, Spec 04 | **T** `test_status_enthaelt_energieverteilung_und_phaseninfo`, `test_status_traegt_die_tagesbilanz_mit`, `test_dashboard_wird_ausgeliefert` · **L** |
+| REQ-051 Dashboard Haus + Hauptverbraucher | ✅ Leistung live, Tagesbilanz („Heute") seit v0.14.0, Prognose je Anlage + Ladeplan seit v0.20.0 (Issue #20) | `web/index.html`, Spec 04 | **T** `test_status_enthaelt_energieverteilung_und_phaseninfo`, `test_status_traegt_die_tagesbilanz_mit`, `test_dashboard_wird_ausgeliefert` · **L** |
 | REQ-052 Kennzahlen historisieren | 🔵 Tagesbilanz + Diagramme (Tag/Woche/Monat/Jahr) und Autarkie je Zeitraum stehen; der Vergleich gegen die Baseline 2025 fehlt noch | `energy.py`, `store/db.py`, `/api/v1/energie/*`, `web/index.html` (Reiter „Historie", seit v0.14.0) | **T** `test_monats_und_jahressummen`, `test_wochen_gruppieren_auf_den_montag`, `test_fenster_grenzt_auf_tagesebene_ein`, `test_energie_reihe_liefert_alle_ebenen_im_selben_format`, `test_status_traegt_die_tagesbilanz_mit` · **L** — **Snapshot-Historie war bis v0.6.4 nach jedem Update weg** |
 | REQ-053 Benachrichtigungen | 🔵 Geräteausfall wird protokolliert, kein Push | `core/loop.py` | **T** `test_lesefehler_steht_im_status_und_im_protokoll` |
 
@@ -147,8 +146,9 @@ Ergänzend zur Laufzeit: `GET /api/v1/diag/devices` (jeder Adapter aktiv gelesen
 
 ## Nächste Schritte, nach Nutzen sortiert
 
-1. **REQ-041 verdrahten** — Forecast in `plane_garantieladung()`. Größte inhaltliche
-   Lücke der Stufe 1 und eine der drei Neuerungen gegenüber EVCC.
+1. ~~**REQ-041 verdrahten**~~ → erledigt mit v0.20.0 (Issue #8). Offen bleibt das
+   WP-Vorziehen mit Prognose (REQ-041 nennt es mit) — heute reagiert die WP nur
+   auf den gemessenen Überschuss.
 2. **MyVaillant-Schreibweg klären** (Runde 3, Frage 3) — erster echter Boost am
    2026-07-26 lief fehlerfrei durch, ohne dass der Sollwert folgte. Vermutung:
    Betriebsart `Auto` blockt den Sollwert, es müsste vorher `set_operation_mode`.

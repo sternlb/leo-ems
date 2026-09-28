@@ -107,3 +107,18 @@ def test_icon_und_logo_liegen_neben_der_config():
     assert b == h, f"icon.png ist {b}×{h}, muss quadratisch sein"
     assert b >= 256, "icon.png sollte mindestens 256 px haben"
     assert _png_groesse(logo)[0] >= 400
+
+
+def test_geraete_bibliotheken_sind_exakt_gepinnt():
+    """Issue #19: ein Rebuild beim Update darf keine Bibliothek still austauschen.
+
+    Am 30.08.2026 kam so ein neueres myskoda mit, dessen Verbindungsaufbau hing.
+    """
+    import re
+    import tomllib
+
+    pyproject = tomllib.loads((WURZEL / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
+    geraete = pyproject["project"]["optional-dependencies"]["devices"]
+    assert geraete, "keine Geräte-Bibliotheken gefunden"
+    for anforderung in geraete:
+        assert re.fullmatch(r"[A-Za-z0-9_.\-\[\]]+==[0-9][0-9A-Za-z.]*", anforderung), anforderung

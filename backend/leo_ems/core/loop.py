@@ -25,6 +25,7 @@ from ..planner import (
     plane_garantieladung,
     verbraucher_reihenfolge,
 )
+from ..planner.prognose import energie_wh, punkte_aus, zusammenfassung
 from ..planner.rules import Zielauftrag, ZielEntscheid, entscheide_zielladung
 from ..planner.surplus import naechste_batt_kappe
 from ..energy import Energiezaehler
@@ -48,6 +49,10 @@ GERAET_MELDE_INTERVALL = timedelta(minutes=60)
 # Prozentpunkte über soc_reserve_pct, bevor die Batterie wieder ans Auto darf
 # (Issue #11). Gleiche Größenordnung wie die Hysterese am Vorrang-SoC.
 BATT_RESERVE_HYSTERESE = 2
+# Modi, in denen PV überhaupt ins Auto geht. Nur dort darf die Prognose die
+# Garantieladung nach hinten schieben (REQ-041) — in „Aus" käme die erwartete
+# Sonne nie im Auto an.
+PV_LADE_MODI = ("Nur-PV", "PV+Min", "PV+Batterie")
 
 
 class ControlLoop:
@@ -72,6 +77,11 @@ class ControlLoop:
         # Auftrag des Modus „Zielladung" (v0.19.0). Die API setzt ihn zusammen
         # mit dem Modus; endet er, fällt der Modus auf Nur-PV zurück.
         self.zielauftrag: Zielauftrag | None = None
+        # Letzte gültige PV-Prognose (Spec §6). Überlebt einen Neustart, damit
+        # ein Forecast.Solar-Ausfall beim Hochfahren nicht „keine Prognose"
+        # bedeutet (Fail-Safe E4).
+        self.prognose: dict | None = store.ablage_lesen("prognose")
+        self._prognose_punkte = punkte_aus((self.prognose or {}).get("watts") or {})
         self._last_read: dict[str, datetime] = {}    # letzte erfolgreiche Lesung je Adapter (Tick-Zeit)
         self._geraete: dict[str, dict] = {}          # Lese-Gesundheit je Adapter (Diagnose)
         self._limit_hw_w: int | None = None   # zuletzt an die E3DC geschriebene Grenze
@@ -161,8 +171,17 @@ class ControlLoop:
         )
         surplus = self._glätten(surplus_raw, "pv")
 
-        # 6) Garantieladung gegen die Regelliste (Spec §4.3)
-        plan = plane_garantieladung(self.store.list_rules(), soc_v if soc_v is not None else 100, now, self.cfg)
+        # 5b) PV-Prognose (REQ-041, E4): der Adapter fragt Forecast.Solar selbst
+        #     höchstens stündlich. Fällt er aus, gilt die letzte gespeicherte.
+        self._prognose_aktualisieren(
+            await self._safe_read(self.adapters.get("forecast"), "forecast")
+        )
+
+        # 6) Garantieladung gegen die Regelliste (Spec §4.3), mit Prognose (Issue #8)
+        plan = plane_garantieladung(
+            self.store.list_rules(), soc_v if soc_v is not None else 100, now, self.cfg,
+            pv_wh=self._pv_energie(),
+        )
         garantie = bool(plan and soc_v is not None and plan.garantie_aktiv(now, soc_v))
         ziel = self._zielladung(now, soc_v)   # None außerhalb des Modus „Zielladung"
 
@@ -333,6 +352,10 @@ class ControlLoop:
             "p_haus_w": round(max(0.0, p_haus)),
             "p_haus_gesamt_w": round(max(0.0, p_haus) + p_lade),
             "garantieladung": garantie,
+            # Ladeplan der nächsten Abfahrt samt PV-Anteil (REQ-041/051, Issue #8)
+            "ladeplan": self._ladeplan_status(plan, soc_v),
+            # PV-Prognose je Anlage für das Dashboard (REQ-051, Issue #20)
+            "prognose": zusammenfassung(self.prognose, now),
             # Auftrag des Modus „Zielladung" — die App zeigt Ziel und Startzeit.
             "zielladung": self._ziel_status(ziel),
             # Entladegrenze: `entladesperre` bleibt das grobe Ja/Nein für die
@@ -531,6 +554,48 @@ class ControlLoop:
             "soc_ziel": self.zielauftrag.soc_ziel_pct,
             "start": ziel.t_start.isoformat(timespec="minutes") if ziel and ziel.t_start else None,
             "gestartet": self.zielauftrag.gestartet,
+        }
+
+    def _prognose_aktualisieren(self, daten: dict | None) -> None:
+        """Neue Prognose übernehmen und ablegen — nur, wenn sie wirklich neu ist.
+
+        Der Adapter gibt innerhalb der Stunde seinen Cache zurück; der würde
+        sonst 360-mal je Stunde dieselben Daten in die Datenbank schreiben.
+        """
+        if not daten or not daten.get("watts"):
+            return
+        if self.prognose and daten.get("abgerufen") == self.prognose.get("abgerufen"):
+            return
+        self.prognose = daten
+        self._prognose_punkte = punkte_aus(daten["watts"])
+        self.store.ablage_schreiben("prognose", daten)
+
+    def _pv_energie(self):
+        """Nutzbare PV-Energie für die Planung, oder None (dann ohne Prognose).
+
+        Vorsichtig gerechnet (Grundlast ab, Sicherheitsfaktor drauf) und nur in
+        den PV-Lademodi — siehe `RegelConfig.prognose_*`.
+        """
+        if not self.cfg.prognose_aktiv or not self._prognose_punkte or self.mode not in PV_LADE_MODI:
+            return None
+        punkte, grundlast, faktor = (
+            self._prognose_punkte, self.cfg.prognose_grundlast_w, self.cfg.prognose_faktor
+        )
+        return lambda von, bis: energie_wh(punkte, von, bis, grundlast, faktor)
+
+    @staticmethod
+    def _ladeplan_status(plan, soc_v: float | None) -> dict | None:
+        if plan is None:
+            return None
+        return {
+            "abfahrt": plan.abfahrt.isoformat(timespec="minutes"),
+            "soc_min": plan.soc_min_pct,
+            "e_fehlt_kwh": round(plan.e_fehlt_kwh, 1),
+            "pv_kwh": plan.pv_kwh,
+            # Ohne Fahrzeug-SoC rechnet die Planung mit 100 % (nichts zu tun) —
+            # dann ist auch ein Start keine Aussage.
+            "start": plan.t_start.isoformat(timespec="minutes") if soc_v is not None else None,
+            "soc_bekannt": soc_v is not None,
         }
 
     def _glätten(self, wert: float, reihe: str = "pv") -> float:

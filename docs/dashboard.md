@@ -1,6 +1,6 @@
 # Aufbau des Dashboards (Issue #14)
 
-**Stand:** 2026-08-30 (v0.17.0) · Das Web-Dashboard des Add-ons
+**Stand:** 2026-09-28 (v0.20.0) · Das Web-Dashboard des Add-ons
 (`backend/leo_ems/web/index.html`), ausgeliefert unter `/` und im HA-Ingress.
 Die Android-App ist ein anderes Thema: [app-design.md](app-design.md).
 
@@ -36,6 +36,23 @@ Alles mit einem Zahlenfeld — Ströme, SoC-Schwellen, Temperaturen, Phasen- und
 Zeitparameter, die Laderegeln — steht unter **Einstellungen**. Das Protokoll
 liegt dort ebenfalls: Es ist keine Konfiguration, aber auch nichts, was man im
 Vorbeigehen liest.
+
+## Prognose (v0.20.0, Issue #20)
+
+Unter „Heute" steht, was Forecast.Solar für die beiden Anlagen erwartet — getrennt,
+mit den Flächen aus `devices/forecast.py` (Haus 9,23 kWp Ost 22°, Garage 5,64 kWp
+Ost/West 15°):
+
+- **Haus (E3DC)** und **Garage (Sungrow)**: kWh heute, davon noch ausstehend,
+  Spitzenleistung
+- **Morgen**: Summe, darunter je Anlage
+- **Kurve** über 48 Stunden (heute | morgen), gestrichelt die aktuelle Uhrzeit
+- **Ladeplan** der nächsten Abfahrt: was fehlt, ab wann spätestens die
+  Garantieladung läuft und wie viel davon die Sonne liefern soll (Issue #8)
+
+Die Überschrift nennt die Uhrzeit des letzten Abrufs. Fällt Forecast.Solar aus,
+bleibt die letzte Prognose stehen (Fail-Safe E4) — die Uhrzeit zeigt dann, wie alt
+sie ist.
 
 ## Das Detailfenster
 

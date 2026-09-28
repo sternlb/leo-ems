@@ -1,6 +1,6 @@
 [project]
 name = "leo-ems"
-version = "0.19.0"
+version = "0.20.0"
 description = "Energy Management System für Haushalt Basel Latour — läuft als Home-Assistant-Add-on"
 requires-python = ">=3.13"  # myskoda>=2.0 verlangt 3.13; Add-on-Image = Python 3.13
 dependencies = [
@@ -10,10 +10,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Geräte-Bibliotheken — werden erst gebraucht, wenn der jeweilige Adapter real angebunden wird
+# Geräte-Bibliotheken — werden erst gebraucht, wenn der jeweilige Adapter real angebunden wird.
+#
+# Exakt gepinnt (Issue #19). Der Supervisor baut das Image bei jedem Add-on-Update
+# neu; mit `>=` kam dabei am 30.08.2026 unbemerkt ein neueres myskoda mit, dessen
+# Verbindungsaufbau hing und die Regelschleife angehalten hat. Ein Update des EMS
+# soll das EMS ändern, nicht seine Abhängigkeiten. Anheben ist ein bewusster
+# Schritt: Version hier ändern, Changelog-Zeile, Update ausliefern.
+# Stand: die Versionen, mit denen v0.18.3 auf dem Pi läuft (geprüft 28.09.2026).
 devices = [
-    "pye3dc>=0.9",      # E3DC RSCP
-    "myskoda>=2.0",     # Škoda Enyaq
+    "pye3dc==0.10.0",   # E3DC RSCP
+    "myskoda==2.17.1",  # Škoda Enyaq
     # Sungrow braucht keine Modbus-Bibliothek: der Adapter spricht das Protokoll
     # selbst (ein einziger Funktionscode). Siehe docs/systems/sungrow.md.
 ]

@@ -92,6 +92,18 @@ class RegelConfig:
     # Lücken, die Freigabe soll laden.
     batt_schnell_max_w: int = 5000
 
+    # --- PV-Prognose in der Garantieladung (REQ-041, Issue #8) --------------
+    # Erwartete PV vor der Abfahrt schiebt den spätesten Netzstart nach hinten.
+    # Gerechnet wird vorsichtig: Forecast.Solar sagt die Erzeugung voraus, das
+    # Auto bekommt aber nur, was Haus und Hausbatterie übrig lassen — und die
+    # Prognose irrt sich. Je Zeitpunkt zählt deshalb nur
+    # `max(0, P_Prognose − Grundlast) × Faktor`. Geschoben wird nur in den
+    # Modi, die PV überhaupt ins Auto laden (Nur-PV, PV+Batterie).
+    # `prognose_aktiv=False` plant wie bis v0.19 ohne Prognose.
+    prognose_aktiv: bool = True
+    prognose_faktor: float = 0.5
+    prognose_grundlast_w: int = 600
+
     # --- Wärmepumpe, Stufe 2 (REQ-010–014, planner/heatpump.py) --------------
     # Schwellen konservativ nach Leos Festlegung 2026-07-25: an ab 2,5 kW,
     # zurück unter 0,5 kW — bezogen auf den Überschuss NACH der Wallbox.

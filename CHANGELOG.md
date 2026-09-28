@@ -8,6 +8,44 @@ sie im Update-Dialog an. Ohne sie meldet Home Assistant
 Ausführliche Begründungen zu jeder Änderung stehen in den Specs (`specs/`) und in
 der Projektnotiz im Second Brain.
 
+## 0.20.0
+
+**Die Garantieladung plant mit der PV-Prognose (Issue #8, REQ-041).** Der
+Forecast.Solar-Adapter war seit dem Go-live fertig, wurde aber nie gelesen. Jetzt
+fragt die Regelschleife ihn ab (höchstens stündlich) und legt die letzte gültige
+Prognose in der Datenbank ab — ein Ausfall oder Neustart ändert nichts am
+Betrieb (Fail-Safe E4). Nach einem Fehlschlag wartet der Adapter 30 Minuten,
+statt jeden Tick drei Anfragen zu schicken.
+
+Erwartete Sonne vor der Abfahrt schiebt den spätesten Netzstart nach hinten:
+Beispiel Abfahrt 14:00, 30 → 50 %, sonniger Vormittag ⇒ Start 13:10 statt 12:11,
+rund 11 kWh kommen vom Dach. Gerechnet wird vorsichtig — je Zeitpunkt
+`max(0, Prognose − 600 W) × 0,5` — und nur in Nur-PV, PV+Min und PV+Batterie; in
+„Aus" käme die Sonne nie im Auto an. Bleibt sie aus, wandert der Start mit jedem
+Tick wieder nach vorn. Abschaltbar mit `prognose_aktiv: false`, Stellschrauben
+`prognose_faktor` und `prognose_grundlast_w`. Für die übliche Abfahrt am Morgen
+ändert sich nichts: vor 07:30 scheint kaum Sonne.
+
+**Prognose je Anlage auf der Übersicht (Issue #20).** Haus und Garage getrennt:
+heute, davon noch ausstehend, morgen, Spitzenleistung, dazu eine Kurve über 48
+Stunden und der Ladeplan der nächsten Abfahrt. Energie wird jetzt als Fläche
+unter der Kurve gerechnet; vorher wurden die Stundenpunkte addiert.
+
+**Škoda-Adapter kommt nach einem gescheiterten Verbindungsaufbau wieder
+(Issue #18).** Der Client wurde übernommen, bevor Anmeldung und VIN-Abfrage
+durch waren. Scheiterte eine davon, fragte jeder weitere Tick
+`…/charging/None` ab (400 Bad Request) — bis zum Neustart des Add-ons. Jetzt
+wird erst übernommen, was vollständig steht; sonst wird die Session geschlossen
+und der nächste Tick baut neu auf. Auch ein Abbruch durch die Zeitgrenze der
+Regelschleife räumt auf. Ein Konto ohne Fahrzeug meldet sich mit Klartext.
+
+**Geräte-Bibliotheken gepinnt (Issue #19).** `myskoda==2.17.1` und
+`pye3dc==0.10.0` — genau die Versionen, mit denen v0.18.3 auf dem Pi läuft. Bis
+jetzt stand dort `>=`, und jeder Rebuild beim Update konnte still eine neue
+Version mitbringen (so am 30.08.2026 passiert). Anheben ist ab jetzt ein
+bewusster Schritt mit eigener Changelog-Zeile. Deren eigene Abhängigkeiten
+(aiohttp, mashumaro, …) sind weiterhin nicht gepinnt.
+
 ## 0.19.0
 
 **PV+Batterie lädt jetzt auch ohne Sonne.**

@@ -26,7 +26,7 @@ Konventionen:
 
 **Die vier Punkte, die den größten Unterschied machen würden:**
 
-1. **REQ-041 (Must)** — der Forecast.Solar-Adapter ist fertig **und wird von der Regelschleife nie gelesen**. Die Zielladung plant ohne Prognose, obwohl das laut `docs/evcc-baseline.md` eine der drei Neuerungen gegenüber EVCC sein sollte. Größte inhaltliche Lücke der Stufe 1.
+1. ~~**REQ-041 (Must)** — Forecast.Solar-Adapter nie gelesen~~ → **erledigt mit v0.20.0** (Issue #8): Die Garantieladung plant mit Prognose, das Dashboard zeigt sie je Anlage.
 2. ~~**REQ-013 (Should)** — Schreibweg unbestätigt~~ → **erledigt am 2026-08-02:** die HA-Historie belegt echte Sollwert-Zyklen (45↔57/60) in Betriebsart `Auto`, der Speicher folgt. Kein `set_operation_mode` nötig, das Zeitprogramm bleibt unangetastet.
 3. **REQ-061 (Must)** — Nutzer-Override „bis Abstecken oder 24 h" ist für die Wallbox gar nicht implementiert.
 4. **REQ-052 (Should)** — Kennzahlen gegen die Baseline 2025 fehlen. Erst seit v0.6.5 überhaupt messbar, weil die Beobachtungsdaten vorher bei jedem Update gelöscht wurden.
@@ -41,7 +41,7 @@ Konventionen:
 |---|---|---|---|
 | REQ-001 | Das EMS muss den aktuellen PV-Überschuss (Erzeugung beider Anlagen minus Hausverbrauch, unter Berücksichtigung der Batterie) berechnen. | Must | ✅ getestet + live |
 | REQ-002 | Das EMS muss die Ladeleistung der go-e Wallbox stufenlos bzw. in Ampere-Schritten an den PV-Überschuss anpassen (inkl. 1-/3-phasig-Umschaltung, sofern verfügbar). | Must | ✅ getestet (T1/T2) + live |
-| REQ-003 | Das EMS muss eine Zielladung unterstützen: bis zur konfigurierten Abfahrtszeit muss der Enyaq einen Ziel-SoC erreichen — notfalls mit Netzstrom. **Defaults: Abfahrt 07:30, Mindest-SoC 50 %.** Werte über die Bedienoberfläche änderbar (→ REQ-070). | Must | ✅ getestet — plant aber ohne Prognose (→ REQ-041) |
+| REQ-003 | Das EMS muss eine Zielladung unterstützen: bis zur konfigurierten Abfahrtszeit muss der Enyaq einen Ziel-SoC erreichen — notfalls mit Netzstrom. **Defaults: Abfahrt 07:30, Mindest-SoC 50 %.** Werte über die Bedienoberfläche änderbar (→ REQ-070). | Must | ✅ getestet, plant seit v0.20.0 mit PV-Prognose (REQ-041) |
 | REQ-004 | Das EMS muss einen Mindest-SoC des Enyaq garantieren, der unabhängig vom PV-Angebot immer schnellstmöglich hergestellt wird (Wert über UI einstellbar, → REQ-070). | Must | ✅ getestet |
 | REQ-005 | Das EMS muss Lademodi anbieten (mindestens: Nur-PV, PV+Min, Schnell/Egal-woher, Aus), umschaltbar über HA. | Must | ✅ getestet |
 | REQ-006 | Das EMS soll den SoC und Ladezustand des Enyaq aus der Fahrzeug-Integration einbeziehen (nicht nur Wallbox-Zählerstand). | Must | ✅ **seit v0.6.3 erstmals wirklich** — lief vorher in eine AttributeError |
@@ -81,7 +81,7 @@ Konventionen:
 | ID | Anforderung | MoSCoW | Umsetzung |
 |---|---|---|---|
 | REQ-040 | Das EMS muss die Erzeugung beider Anlagen (E3DC-DC-seitig + Sungrow AC-seitig) zu einer Gesamterzeugung zusammenführen. | Must | ✅ getestet + live |
-| REQ-041 | Das EMS soll eine PV-Ertragsprognose (mind. 24 h) über **Forecast.Solar** nutzen, um Ladeplanung und WP-Vorziehen vorausschauend zu steuern — konfiguriert für beide Anlagen (Ost 22° + Garagendach Ost/West 15°). | Must | 🔵 **Adapter fertig und getestet, aber von der Regelschleife nie gelesen** — die Planung nutzt keine Prognose |
+| REQ-041 | Das EMS soll eine PV-Ertragsprognose (mind. 24 h) über **Forecast.Solar** nutzen, um Ladeplanung und WP-Vorziehen vorausschauend zu steuern — konfiguriert für beide Anlagen (Ost 22° + Garagendach Ost/West 15°). | Must | ✅ seit v0.20.0 in der Ladeplanung (Issue #8) und im Dashboard je Anlage (Issue #20) — WP-Vorziehen nutzt die Prognose noch nicht |
 | REQ-042 | Das EMS soll den Sungrow SG 6.0RT lokal auslesen (Modbus TCP bevorzugt, keine Cloud-Pflicht). | Must | ✅ **erfüllt seit 2026-08-22 (v0.11.0)** — Modbus TCP ohne Cloud, 192.168.178.51:502, Unit-ID 1; gegen die reale Anlage verifiziert |
 | REQ-043 | Das EMS soll Abregelungsverluste durch die **Einspeisebegrenzung** minimieren, indem Überschuss lokal verwertet wird (EV, WP, Batterie), statt ihn abregeln zu lassen. Die Begrenzung selbst **durchsetzen muss das EMS nicht** — sie liegt für beide Anlagen auf der E3DC-Seite. *Geklärt 2026-08-22 (Leo): für die Neuanlage gilt **60 %**, durchgesetzt über die E3DC am gemeinsamen Netzverknüpfungspunkt; der Sungrow läuft unbegrenzt (Sollwert 100 % ausgelesen).* | Should | ✅ lokale Verwertung über EV + WP. **Neu gewichtet:** 60 % von 13,96 kWp ≈ 8,4 kW — die Verwertung vermeidet jetzt Abregelung, nicht nur Netzbezug. Offen: E3DC-Umkonfiguration durch Waldemar |
 
@@ -90,7 +90,7 @@ Konventionen:
 | ID | Anforderung | MoSCoW | Umsetzung |
 |---|---|---|---|
 | REQ-050 | Das EMS muss seinen Zustand und jede aktive Übersteuerung sichtbar machen (aktueller Modus, warum lädt/lädt nicht, welche Regel greift). | Must | ✅ getestet + live (inkl. Entprellungs-/Sperr-Transparenz) |
-| REQ-051 | Das EMS soll ein Dashboard mit **Hausverbrauch und allen Hauptverbrauchern** (Wallbox, Wärmepumpe, Batterie-Lade-/Entladeleistung) sowie Erzeugung, Prognose und Ladeplan bereitstellen. | Must | ✅ getestet + live — **Prognose und Ladeplan fehlen im Dashboard** (Folge von REQ-041) |
+| REQ-051 | Das EMS soll ein Dashboard mit **Hausverbrauch und allen Hauptverbrauchern** (Wallbox, Wärmepumpe, Batterie-Lade-/Entladeleistung) sowie Erzeugung, Prognose und Ladeplan bereitstellen. | Must | ✅ getestet + live — Prognose und Ladeplan seit v0.20.0 |
 | REQ-052 | Das EMS soll Kennzahlen historisieren (Autarkie, PV-Anteil am EV-Laden, verschobene kWh), um den Nutzen gegen die Baseline 2025 zu belegen. | Should | 🔵 Snapshots + Auswertungs-API da, **Kennzahlen gegen die Baseline fehlen**; Historie erst seit v0.6.5 überhaupt haltbar |
 | REQ-053 | Das EMS kann bei relevanten Ereignissen benachrichtigen (Ziel-SoC nicht erreichbar, Gerät nicht erreichbar, ungewöhnlicher Netzbezug). | Should | 🔵 Geräteausfall/-rückkehr im Protokoll und im Status, **keine aktive Benachrichtigung** |
 

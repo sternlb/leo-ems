@@ -41,7 +41,10 @@ def test_forecast_erwartete_wh_zwischen():
     sim = ForecastSimulator(watts)
     von = datetime(2026, 7, 16, 8, 30)
     bis = datetime(2026, 7, 16, 10, 0)
-    assert sim.erwartete_wh_bis(von, bis) == 5000  # 09:00 + 10:00
+    # Fläche unter der linear interpolierten Kurve: 08:30–09:00 im Mittel
+    # 1750 W (875 Wh), 09:00–10:00 im Mittel 2500 W. Bis v0.19 wurden die
+    # Stundenpunkte einfach addiert (5000 Wh) — ein halber Stundenrand zu viel.
+    assert sim.erwartete_wh_bis(von, bis) == pytest.approx(3375)
 
 
 def test_factory_leere_config_nur_sungrow_stub():
@@ -212,3 +215,92 @@ def test_vaillant_faellt_ins_failsafe_wenn_nichts_lesbar_ist():
         assert "nicht lesbar" in str(exc)
     else:
         raise AssertionError("read() haette ConnectionError werfen muessen")
+
+
+# --- Škoda: gescheiterter Verbindungsaufbau muss neu versucht werden (Issue #18) --
+
+
+class _Session:
+    def __init__(self):
+        self.geschlossen = False
+
+    async def close(self):
+        self.geschlossen = True
+
+
+class _Client:
+    """myskoda-Ersatz: die ersten `vin_fehler` VIN-Abfragen scheitern."""
+
+    def __init__(self, vins, vin_fehler=0):
+        self.vins = vins
+        self.vin_fehler = vin_fehler
+
+    async def connect(self, user, password):
+        pass
+
+    async def list_vehicle_vins(self):
+        if self.vin_fehler:
+            self.vin_fehler -= 1
+            raise ConnectionError("Cloud-Störung")
+        return self.vins
+
+
+def _skoda_mit(client):
+    aufbauten = []
+
+    async def verbinde():
+        session = _Session()
+        aufbauten.append(session)
+        return client, session
+
+    return SkodaAdapter("u", "p", verbinde=verbinde), aufbauten
+
+
+def test_skoda_vin_fehler_wird_beim_naechsten_tick_neu_versucht():
+    """Bis v0.19.0 galt der Adapter nach einer gescheiterten VIN-Abfrage als
+    fertig, fragte fortan `charging/None` ab und kam erst mit einem Neustart
+    zurück (Ausfall vom 30.08.2026)."""
+    adapter, aufbauten = _skoda_mit(_Client(["TMBVIN1"], vin_fehler=1))
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(adapter._ensure())
+    assert adapter._client is None and adapter._vin is None
+    assert aufbauten[0].geschlossen
+
+    asyncio.run(adapter._ensure())  # nächster Tick: vollständiger Neuaufbau
+    assert len(aufbauten) == 2
+    assert adapter._client is not None and adapter._vin == "TMBVIN1"
+    assert not aufbauten[1].geschlossen
+
+
+def test_skoda_konto_ohne_fahrzeug_klartext():
+    adapter, aufbauten = _skoda_mit(_Client([]))
+    with pytest.raises(ConnectionError) as fehler:
+        asyncio.run(adapter._ensure())
+    assert "keine VIN" in str(fehler.value)
+    assert adapter._client is None and aufbauten[0].geschlossen
+
+
+def test_skoda_abbruch_durch_zeitgrenze_raeumt_auf():
+    """Die Regelschleife bricht hängende Zugriffe per Zeitgrenze ab (v0.18.1).
+    Auch dann darf kein halb aufgebauter Client stehen bleiben."""
+
+    class _Haengt(_Client):
+        async def connect(self, user, password):
+            await asyncio.sleep(10)
+
+    adapter, aufbauten = _skoda_mit(_Haengt(["TMBVIN1"]))
+
+    async def mit_zeitgrenze():
+        await asyncio.wait_for(adapter._ensure(), timeout=0.01)
+
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(mit_zeitgrenze())
+    assert adapter._client is None and aufbauten[0].geschlossen
+
+
+def test_skoda_fester_vin_ohne_abfrage():
+    adapter, _ = _skoda_mit(_Client([], vin_fehler=5))
+    adapter._vin = "TMBFEST"
+    asyncio.run(adapter._ensure())
+    assert adapter._vin == "TMBFEST" and adapter._client is not None

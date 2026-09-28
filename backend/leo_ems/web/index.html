@@ -407,6 +407,14 @@
   .kpis .card { padding: .7rem .8rem; }
   .kpis .kwh { font-size: 1.25rem; }
 
+  /* PV-Prognose (Issue #20) */
+  .pg-kurve svg { width: 100%; height: 110px; display: block; }
+  .pg-kurve .flaeche { fill: var(--lime); opacity: .35; }
+  .pg-kurve .linie { fill: none; stroke: var(--lime-ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .pg-kurve .jetzt { stroke: var(--forest); stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .pg-kurve .tag { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .pg-achse { display: flex; justify-content: space-around; }
+
   footer { margin-top: 2.5rem; font-family: var(--mono); font-size: .68rem; color: var(--dim); display: flex; justify-content: space-between; }
 </style>
 </head>
@@ -830,6 +838,26 @@
       <div class="card"><h3>Autarkie</h3><div class="kwh" id="d-autarkie">–</div>
         <div class="socbar-t laedt" id="d-autarkie-bar"><div></div></div>
         <div class="sub">Eigenverbrauch <b id="d-eigen">–</b></div></div>
+    </div>
+  </section>
+
+  <!-- PV-Prognose je Anlage (Issue #20, REQ-051 „Prognose heute/morgen") und
+       was die Garantieladung daraus macht (REQ-041, Issue #8) -->
+  <section>
+    <h2>Prognose <span class="heute-hint" id="pg-stand">–</span></h2>
+    <div class="grid tiles">
+      <div class="card"><h3>Haus (E3DC)</h3><div class="kwh lime" id="pg-haus">–</div>
+        <div class="sub">noch <b id="pg-haus-rest">–</b> · Spitze <b id="pg-haus-spitze">–</b></div></div>
+      <div class="card"><h3>Garage (Sungrow)</h3><div class="kwh lime" id="pg-garage">–</div>
+        <div class="sub">noch <b id="pg-garage-rest">–</b> · Spitze <b id="pg-garage-spitze">–</b></div></div>
+      <div class="card"><h3>Morgen</h3><div class="kwh" id="pg-morgen">–</div>
+        <div class="sub">Haus <b id="pg-morgen-haus">–</b> · Garage <b id="pg-morgen-garage">–</b></div></div>
+    </div>
+    <div class="card" style="margin-top:.75rem">
+      <div class="pg-kurve"><svg id="pg-kurve" viewBox="0 0 600 120" preserveAspectRatio="none" role="img"
+           aria-label="Prognostizierte PV-Leistung heute und morgen"></svg></div>
+      <div class="sub pg-achse"><span>heute</span><span>morgen</span></div>
+      <div class="grund" id="pg-plan" style="margin-top:.5rem">–</div>
     </div>
   </section>
 
@@ -1854,6 +1882,7 @@ function render(st) {
   $("t-soc-v").textContent = st.soc_fahrzeug == null ? "–" : pct(st.soc_fahrzeug) + " / " + pct(st.fahrzeug_limit_soc);
 
   renderHeute(st);
+  renderPrognose(st);
   updateScene(st);
   renderWp(st);
 
@@ -1893,6 +1922,57 @@ function renderHeute(st) {
   $("d-autarkie").textContent = a == null ? "–" : Math.round(a) + " %";
   $("d-autarkie-bar").firstElementChild.style.width = (a || 0) + "%";
   $("d-eigen").textContent = quote(erz - ein, erz);
+}
+
+// PV-Prognose (Issue #20) und Ladeplan der nächsten Abfahrt (Issue #8).
+// Die Kurve zeigt heute und morgen nebeneinander, 48 Stunden auf der Breite.
+function renderPrognose(st) {
+  const p = st.prognose, a = (p && p.anlagen) || {};
+  const setz = (id, v) => { $(id).textContent = v; };
+  const kw = v => v == null ? "–" : kwh(v);   // Werte kommen schon in kWh
+  const haus = a.haus || {}, garage = a.garage || {};
+  setz("pg-stand", p && p.abgerufen ? "Forecast.Solar · " + p.abgerufen.slice(11, 16) : "keine Prognose");
+  setz("pg-haus", kw(haus.heute_kwh));
+  setz("pg-haus-rest", kw(haus.rest_heute_kwh));
+  setz("pg-haus-spitze", w(haus.spitze_heute_w));
+  setz("pg-garage", kw(garage.heute_kwh));
+  setz("pg-garage-rest", kw(garage.rest_heute_kwh));
+  setz("pg-garage-spitze", w(garage.spitze_heute_w));
+  setz("pg-morgen", kw(p && p.gesamt ? p.gesamt.morgen_kwh : null));
+  setz("pg-morgen-haus", kw(haus.morgen_kwh));
+  setz("pg-morgen-garage", kw(garage.morgen_kwh));
+
+  const svg = $("pg-kurve"), kurve = (p && p.kurve) || [];
+  if (!kurve.length) { svg.innerHTML = ""; }
+  else {
+    const t0 = new Date(kurve[0].ts.slice(0, 10) + "T00:00").getTime(), span = 48 * 3600e3;
+    const max = Math.max(1000, ...kurve.map(k => k.w));
+    const x = ts => (600 * (new Date(ts).getTime() - t0) / span).toFixed(1);
+    const y = v => (115 - 105 * v / max).toFixed(1);
+    const pts = kurve.map(k => `${x(k.ts)},${y(k.w)}`).join(" ");
+    const jetzt = (600 * (Date.now() - t0) / span).toFixed(1);
+    svg.innerHTML =
+      `<line class="tag" x1="300" y1="0" x2="300" y2="120"/>` +
+      `<polygon class="flaeche" points="${x(kurve[0].ts)},115 ${pts} ${x(kurve[kurve.length - 1].ts)},115"/>` +
+      `<polyline class="linie" points="${pts}"/>` +
+      (jetzt >= 0 && jetzt <= 600 ? `<line class="jetzt" x1="${jetzt}" y1="0" x2="${jetzt}" y2="120"/>` : "");
+  }
+
+  const lp = st.ladeplan;
+  const uhr = iso => { const d = new Date(iso), h = new Date();
+    const hm = iso.slice(11, 16);
+    return d.toDateString() === h.toDateString() ? hm : iso.slice(8, 10) + "." + iso.slice(5, 7) + ". " + hm; };
+  let text = "Keine aktive Laderegel — reines PV-Laden ohne Garantie.";
+  if (lp) {
+    text = `Nächste Abfahrt ${uhr(lp.abfahrt)} mit ${lp.soc_min} %`;
+    if (!lp.soc_bekannt) text += " · Fahrzeug-SoC unbekannt, kein Start berechenbar.";
+    else if (lp.e_fehlt_kwh <= 0) text += " · Ziel erreicht, keine Garantieladung nötig.";
+    else {
+      text += ` · fehlen ${kw(lp.e_fehlt_kwh)} · Garantieladung spätestens ab ${uhr(lp.start)}`;
+      if (lp.pv_kwh > 0) text += ` · davon ${kw(lp.pv_kwh)} aus der Sonne erwartet`;
+    }
+  }
+  setz("pg-plan", text);
 }
 
 function renderPhasen() {

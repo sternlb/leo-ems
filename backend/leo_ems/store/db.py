@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS energie_tag (   -- Tagesbilanz je Kanal in Wh (Issue 
     quelle TEXT NOT NULL,                  -- 'ems' | 'e3dc' | 'e3dc-ohne-garage'
     aktualisiert TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ablage (         -- einzelne Zustände, die einen Neustart überleben
+    schluessel TEXT PRIMARY KEY,           -- z. B. 'prognose' (REQ-041, letzte gültige Prognose)
+    wert TEXT NOT NULL,                    -- JSON
+    aktualisiert TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS energie_stunde ( -- Stundenbilanz je Kanal in Wh (v0.15)
     stunde TEXT PRIMARY KEY,               -- 'YYYY-MM-DD HH', Ortszeit
     pv_haus_wh REAL NOT NULL DEFAULT 0,
@@ -125,6 +130,24 @@ class Store:
         cur = self._db.execute("DELETE FROM rules WHERE id=?", (rule_id,))
         self._db.commit()
         return cur.rowcount > 0
+
+    # --- Ablage für Einzelzustände (Spec §6: letzte gültige Prognose) --------
+    def ablage_schreiben(self, schluessel: str, wert: dict) -> None:
+        self._db.execute(
+            "INSERT INTO ablage (schluessel, wert, aktualisiert) VALUES (?, ?, ?)"
+            " ON CONFLICT(schluessel) DO UPDATE SET wert=excluded.wert, aktualisiert=excluded.aktualisiert",
+            (schluessel, json.dumps(wert, ensure_ascii=False), datetime.now().isoformat(timespec="seconds")),
+        )
+        self._db.commit()
+
+    def ablage_lesen(self, schluessel: str) -> dict | None:
+        zeile = self._db.execute("SELECT wert FROM ablage WHERE schluessel=?", (schluessel,)).fetchone()
+        if zeile is None:
+            return None
+        try:
+            return json.loads(zeile[0])
+        except ValueError:
+            return None   # kaputter Eintrag darf den Start nicht verhindern
 
     # --- Entscheidungs-Log (REQ-062) -----------------------------------------
     def log_decision(self, ts: datetime, regel: str, inputs: dict, befehl: str, ergebnis: str) -> None:

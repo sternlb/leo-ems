@@ -16,16 +16,36 @@ from .base import DeviceAdapter
 # Standort Röthenbach a.d. Pegnitz (aus PV-Projekt)
 LAT_DEFAULT = 49.48
 LON_DEFAULT = 11.25
-# Flächen: (Neigung, Azimut, kWp)
-FLAECHEN = [
-    (22, -90, 9.23),   # E3DC-Anlage Ost
-    (15, -90, 2.82),   # Garagendach Ost (halbe kWp)
-    (15, 90, 2.82),    # Garagendach West
-]
+# Die zwei Anlagen, jede mit ihren Flächen (Neigung, Azimut, kWp). Getrennt
+# gehalten, damit das Dashboard die Prognose je Anlage zeigen kann (Issue #20);
+# die Planung rechnet mit der Summe.
+ANLAGEN = {
+    "haus": [(22, -90, 9.23)],                    # E3DC-Anlage, Ost 22°
+    "garage": [(15, -90, 2.82), (15, 90, 2.82)],  # Sungrow, Ost/West 15°, je halbe kWp
+}
+FLAECHEN = [f for flaechen in ANLAGEN.values() for f in flaechen]
+# Nach einem Fehlschlag erst nach dieser Pause wieder fragen. Ohne sie ginge
+# jeder 10-s-Tick an Forecast.Solar — drei Anfragen je Tick gegen ein Limit
+# von zwölf je Stunde. Solange gesperrt, arbeitet die Regelschleife mit der
+# letzten gespeicherten Prognose (Fail-Safe E4).
+FEHLER_PAUSE = timedelta(minutes=30)
+
+
+def summiere(*kurven: dict[str, float]) -> dict[str, float]:
+    """Wattkurven punktweise addieren (Zeitstempel als Schlüssel)."""
+    summe: dict[str, float] = {}
+    for kurve in kurven:
+        for ts, w in kurve.items():
+            summe[ts] = summe.get(ts, 0.0) + float(w)
+    return dict(sorted(summe.items()))
 
 
 class ForecastAdapter(DeviceAdapter):
-    """Echter Adapter gegen api.forecast.solar (mehrere Flächen summiert)."""
+    """Echter Adapter gegen api.forecast.solar (je Anlage summiert).
+
+    Liefert `{"watts": Summe, "anlagen": {"haus": …, "garage": …}, "abgerufen": ISO}`.
+    Die Zeitstempel sind Ortszeit am Standort.
+    """
 
     name = "forecast"
 
@@ -35,25 +55,40 @@ class ForecastAdapter(DeviceAdapter):
         self._min_intervall = timedelta(seconds=min_intervall_s)
         self._cache: dict = {}
         self._last: datetime | None = None
+        self._gesperrt_bis: datetime | None = None
 
     async def read(self) -> dict:  # pragma: no cover — externer Dienst
         import aiohttp
 
+        jetzt = datetime.now()
         # Rate-Limit: höchstens 1×/h abrufen, sonst Cache zurückgeben (E4)
-        if self._last is not None and datetime.now() - self._last < self._min_intervall and self._cache:
+        if self._last is not None and jetzt - self._last < self._min_intervall and self._cache:
             return self._cache
+        if self._gesperrt_bis is not None and jetzt < self._gesperrt_bis:
+            raise ConnectionError(f"Forecast.Solar nach Fehler pausiert bis {self._gesperrt_bis:%H:%M}")
 
-        watts: dict[str, float] = {}
-        async with aiohttp.ClientSession() as s:
-            for neigung, azimut, kwp in FLAECHEN:
-                url = f"https://api.forecast.solar/estimate/{self._lat}/{self._lon}/{neigung}/{azimut}/{kwp}"
-                async with s.get(url) as r:
-                    r.raise_for_status()
-                    data = (await r.json())["result"]["watts"]
-                for ts, w in data.items():
-                    watts[ts] = watts.get(ts, 0.0) + float(w)
-        self._cache = {"watts": watts}
-        self._last = datetime.now()
+        anlagen: dict[str, dict[str, float]] = {}
+        try:
+            async with aiohttp.ClientSession() as s:
+                for anlage, flaechen in ANLAGEN.items():
+                    kurven = []
+                    for neigung, azimut, kwp in flaechen:
+                        url = (f"https://api.forecast.solar/estimate/"
+                               f"{self._lat}/{self._lon}/{neigung}/{azimut}/{kwp}")
+                        async with s.get(url) as r:
+                            r.raise_for_status()
+                            kurven.append((await r.json())["result"]["watts"])
+                    anlagen[anlage] = summiere(*kurven)
+        except BaseException:
+            self._gesperrt_bis = jetzt + FEHLER_PAUSE
+            raise
+        self._gesperrt_bis = None
+        self._cache = {
+            "watts": summiere(*anlagen.values()),
+            "anlagen": anlagen,
+            "abgerufen": jetzt.isoformat(timespec="seconds"),
+        }
+        self._last = jetzt
         return self._cache
 
     @property
@@ -61,34 +96,35 @@ class ForecastAdapter(DeviceAdapter):
         return self._last
 
     def erwartete_wh_bis(self, jetzt: datetime, bis: datetime) -> float:
-        """Erwartete Energie (Wh) zwischen jetzt und `bis` — für Zielladungs-Verschiebung (Spec §4.3)."""
-        watts = self._cache.get("watts", {})
-        summe = 0.0
-        for ts, w in watts.items():
-            t = datetime.fromisoformat(ts)
-            if jetzt <= t <= bis:
-                summe += w  # stündliche Punkte ≈ Wh
-        return summe
+        """Erwartete Energie (Wh) zwischen jetzt und `bis` (Spec §4.3)."""
+        from ..planner.prognose import energie_wh
+
+        return energie_wh(self._cache.get("watts", {}), jetzt, bis)
 
 
 class ForecastSimulator(DeviceAdapter):
-    """Simulator mit vorgegebener Wattkurve."""
+    """Simulator mit vorgegebener Wattkurve, wahlweise je Anlage."""
 
     name = "forecast"
 
-    def __init__(self, watts: dict | None = None):
-        self._watts = watts or {}
+    def __init__(self, watts: dict | None = None, anlagen: dict | None = None):
+        self.anlagen = anlagen or {}
+        self._watts = watts if watts is not None else summiere(*self.anlagen.values())
+        self.available = True
         self._last: datetime | None = None
 
     async def read(self) -> dict:
+        if not self.available:
+            raise ConnectionError("Forecast.Solar nicht erreichbar (Simulator)")
         self._last = datetime.now()
-        return {"watts": self._watts}
+        return {"watts": self._watts, "anlagen": self.anlagen,
+                "abgerufen": self._last.isoformat(timespec="seconds")}
 
     @property
     def last_update(self) -> datetime | None:
         return self._last
 
     def erwartete_wh_bis(self, jetzt: datetime, bis: datetime) -> float:
-        return sum(
-            w for ts, w in self._watts.items() if jetzt <= datetime.fromisoformat(ts) <= bis
-        )
+        from ..planner.prognose import energie_wh
+
+        return energie_wh(self._watts, jetzt, bis)

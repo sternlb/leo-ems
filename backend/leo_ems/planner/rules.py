@@ -10,12 +10,19 @@ zu einer Uhrzeit, gerechnet mit derselben Planung wie die Garantieladung.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 
 from ..config import RegelConfig
 
 MAX_CHARGE_POWER_W = 11_000  # go-e Gemini an 11 kW (Baseline)
+# Raster, in dem der Start wegen erwarteter PV nach hinten geschoben wird (REQ-041).
+PV_SCHIEBE_SCHRITT = timedelta(minutes=5)
+
+# Nutzbare PV-Energie (Wh) im Zeitraum [von, bis] — liefert die Regelschleife
+# aus der Prognose, schon um Grundlast und Sicherheitsfaktor gemindert.
+PvEnergie = Callable[[datetime, datetime], float]
 
 
 @dataclass
@@ -65,6 +72,9 @@ class Garantieplan:
     soc_min_pct: int
     e_fehlt_kwh: float
     t_start: datetime  # spätester Start der Garantieladung
+    # Anteil von `e_fehlt_kwh`, den die PV-Prognose bis `t_start` decken soll
+    # (REQ-041). 0, wenn ohne Prognose geplant wurde.
+    pv_kwh: float = 0.0
 
     def garantie_aktiv(self, now: datetime, soc_ist_pct: float) -> bool:
         """Ab t_start wird netzunabhängig geladen, bis soc_min erreicht ist.
@@ -88,7 +98,8 @@ def ev_ziel_grenze(cfg: RegelConfig) -> int:
 
 
 def plane_bis(
-    zeitpunkt: datetime, soc_ziel_pct: int, soc_ist_pct: float, cfg: RegelConfig
+    zeitpunkt: datetime, soc_ziel_pct: int, soc_ist_pct: float, cfg: RegelConfig,
+    now: datetime | None = None, pv_wh: PvEnergie | None = None,
 ) -> Garantieplan:
     """Planungsrechnung Spec §4.3 für ein Ziel: E_fehlt, T_dauer, T_start.
 
@@ -101,23 +112,48 @@ def plane_bis(
     Netzstrom über die Schutzgrenze zieht (Issue #9). Hier gedeckelt und nicht
     erst im Controller, damit schon `E_fehlt` und `T_start` gegen den
     erreichbaren Wert rechnen.
+
+    Mit `now` und `pv_wh` rechnet die Planung die PV-Prognose ein (REQ-041,
+    Issue #8): `T_start` ist dann der späteste Zeitpunkt, zu dem die bis dahin
+    erwartete PV plus volle Leistung ab `T_start` das Ziel noch erreichen.
+    PV, die **nach** dem Start kommt, zählt nicht — ab dort lädt das Auto
+    ohnehin mit voller Leistung, schneller wird es durch Sonne nicht.
     """
     soc_ziel = min(soc_ziel_pct, ev_ziel_grenze(cfg))
     e_fehlt_kwh = max(0.0, soc_ziel - soc_ist_pct) / 100.0 * cfg.battery_capacity_kwh / cfg.charge_efficiency
-    t_dauer = timedelta(hours=e_fehlt_kwh / (MAX_CHARGE_POWER_W / 1000.0))
-    t_start = zeitpunkt - t_dauer - timedelta(minutes=cfg.plan_buffer_min)
-    return Garantieplan(abfahrt=zeitpunkt, soc_min_pct=soc_ziel, e_fehlt_kwh=e_fehlt_kwh, t_start=t_start)
+    puffer = timedelta(minutes=cfg.plan_buffer_min)
+    p_kw = MAX_CHARGE_POWER_W / 1000.0
+    t_start = zeitpunkt - timedelta(hours=e_fehlt_kwh / p_kw) - puffer
+    plan = Garantieplan(abfahrt=zeitpunkt, soc_min_pct=soc_ziel, e_fehlt_kwh=e_fehlt_kwh, t_start=t_start)
+    if pv_wh is None or now is None or e_fehlt_kwh <= 0 or t_start <= now:
+        # Liegt der Start ohne PV schon in der Vergangenheit, gibt es nichts zu
+        # schieben: Die Garantie läuft, jede Sonne macht sie nur früher fertig.
+        return plan
+
+    # Vom spätest denkbaren Start rückwärts suchen, bis PV + Volllast reichen.
+    # Spätestens bei `t_start` ohne PV reicht es immer — die Suche endet dort.
+    ende = zeitpunkt - puffer
+    t = ende
+    while t > t_start:
+        pv_kwh = min(pv_wh(now, t) / 1000.0, e_fehlt_kwh) if t > now else 0.0
+        netz_kwh = (ende - t).total_seconds() / 3600.0 * p_kw
+        if pv_kwh + netz_kwh >= e_fehlt_kwh:
+            plan.t_start, plan.pv_kwh = t, round(pv_kwh, 1)
+            return plan
+        t -= PV_SCHIEBE_SCHRITT
+    return plan
 
 
 def plane_garantieladung(
-    rules: list[ChargingRule], soc_ist_pct: float, now: datetime, cfg: RegelConfig
+    rules: list[ChargingRule], soc_ist_pct: float, now: datetime, cfg: RegelConfig,
+    pv_wh: PvEnergie | None = None,
 ) -> Garantieplan | None:
     """Garantieladung auf die nächste Abfahrt der Regelliste (Spec §4.3)."""
     ziel = naechste_abfahrt(rules, now)
     if ziel is None:
         return None
     abfahrt, soc_min = ziel
-    return plane_bis(abfahrt, soc_min, soc_ist_pct, cfg)
+    return plane_bis(abfahrt, soc_min, soc_ist_pct, cfg, now=now, pv_wh=pv_wh)
 
 
 # --- Modus „Zielladung" (v0.19.0) --------------------------------------------
