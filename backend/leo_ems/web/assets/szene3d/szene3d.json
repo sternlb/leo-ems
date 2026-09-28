@@ -19,8 +19,8 @@
                     ],
     "datei":  "{ebene}-{tageszeit}.webp",
     "deckkraft":  {
-                      "pv-haus":  "p_pv_e3dc_w: 0 unter 50 W, sonst min(1, (0.35 + 0.6 * kW/6) / 0.95)",
-                      "pv-garage":  "p_sungrow_w: 0 unter 50 W, sonst min(1, (0.35 + 0.6 * kW/5.64) / 0.95)",
+                      "pv-haus":  "p_pv_e3dc_w: 0 unter 50 W, sonst min(1, (0.35 + 0.6 * min(1, kW/6)) / 0.95)",
+                      "pv-garage":  "p_sungrow_w: 0 unter 50 W, sonst min(1, (0.35 + 0.6 * min(1, kW/4)) / 0.95) — voll ab 4 kW, weil O/W kaum darüber kommt",
                       "enyaq":  "1 wenn Fahrzeug an der Wallbox, sonst 0",
                       "laden":  "1 wenn laedt (p_wallbox_w \u003e= 50 W), sonst 0; nur zusammen mit enyaq"
                   },

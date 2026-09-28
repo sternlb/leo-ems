@@ -1,6 +1,6 @@
 [project]
 name = "leo-ems"
-version = "0.20.0"
+version = "0.21.0"
 description = "Energy Management System für Haushalt Basel Latour — läuft als Home-Assistant-Add-on"
 requires-python = ">=3.13"  # myskoda>=2.0 verlangt 3.13; Add-on-Image = Python 3.13
 dependencies = [
@@ -41,4 +41,7 @@ build-backend = "setuptools.build_meta"
 include = ["leo_ems*"]
 
 [tool.setuptools.package-data]
-leo_ems = ["web/*.html", "web/assets/*.png", "web/assets/*.jpg"]
+# szene3d: Bildebenen der 3D-Hausansicht. Ohne diese Zeile fehlen sie im Add-on-Image
+# (pip install . kopiert nur, was hier steht) und die Szene bliebe leer.
+leo_ems = ["web/*.html", "web/assets/*.png", "web/assets/*.jpg",
+           "web/assets/szene3d/*.webp", "web/assets/szene3d/*.json"]

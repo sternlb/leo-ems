@@ -47,43 +47,41 @@ enthalten keine Geheimnisse.
    Die Schemaliste führt jetzt bei jeder Zeile die Zusatzangabe mit (Batterie:
    SoC, Netz: Bezug/Einspeisung, Wallbox: Phasen/Strom).
 
-   **Bewegte Szene seit v0.5.0.** Die Ostansicht reagiert auf drei Zustände;
-   die Abläufe stecken komplett im CSS, das JS setzt nur Klassen an `.scene`:
-   - `auto-da` (Fahrzeug an der Wallbox): das linke Torblatt fährt in 0,9 s im
-     Ausschnitt nach oben (`clipPath#clipTorL`), danach rollt der Enyaq in 1,5 s
-     ein Stück heraus — leicht größer und tiefer, also auf den Betrachter zu —
-     und bleibt stehen. Beim Abstecken läuft alles rückwärts.
-   - `pv-an` (E3DC erzeugt, gleiche 50-W-Hysterese wie die Flüsse): das
-     Modulfeld glimmt lime auf, ein Glanzband wandert alle 5,5 s darüber und
-     einzelne Modulecken funkeln. Die Intensität kommt als CSS-Variable
-     `--pv-i` (0,35 bei 50 W → 0,95 ab ~6 kW von 9,23 kWp). Der Effekt ist
-     bewusst auf die Modulflächen geclippt und gedeckelt — Spec 04 §5 verbietet
-     großflächige Dauer-Glows (Einbrennschutz Wand-Tablet).
-   - `wp-an` / `wp-boost`: das Lüfterrad der Wärmepumpe dreht (2,6 s pro
-     Umdrehung, im Überschuss-Boost 1,2 s). Quelle ist das neue Statusfeld
-     `wp.laeuft`, siehe unten.
+   **3D-Hausansicht seit der Szene-3D-Integration** (Spec 04, Phase 9). Die
+   gezeichnete SVG-Ostansicht mit Torablauf, Parallax und SVG-Schatten ist
+   ersetzt durch vorgerenderte WebP-Ebenen aus dem 3D-Modell
+   (`docs/mockups/energy-flow-3d.html`, feste App-Ansicht von vorn links):
+   - Je Tageszeit (Tag / Dämmerung / Nacht) ein **Grundbild** und vier
+     **transparente Ebenen** `enyaq`, `laden`, `pv-haus`, `pv-garage` unter
+     `backend/leo_ems/web/assets/szene3d/`, gestapelt in der Reihenfolge aus
+     `szene3d.json` (PV zuletzt). Zusammen 266 KB.
+   - Das JS setzt nur Klassen und Variablen an `.scene`, das CSS blendet die
+     Ebenen: `auto-da` → Tor offen + Enyaq, `laedt` → Lime-Schein unter dem
+     Auto (pulsiert langsam), `pv-an` / `sg-an` → Modul-Leuchten mit der
+     Deckkraft `--pv-d` / `--sg-d` (0,35 ab 50 W, voll ab 6 kW bzw. 4 kW,
+     geteilt durch 0,95 = Renderstärke). PV atmet langsam, kein Blinken
+     (Spec 04 §5, Einbrennschutz Wand-Tablet).
+   - `sonnenstand()` wählt nur noch den Bildsatz; Licht, Schatten und
+     beleuchtete Fenster stecken fertig in den Bildern. Ein Satz wird erst
+     komplett dekodiert und dann in einem Rutsch getauscht, die übrigen lädt der
+     Browser im Leerlauf nach.
+   - Die Chips sitzen in freien Bildflächen (Himmel, Rasen) neben ihrem Objekt;
+     die Objektpunkte in Prozent stehen als `anker_prozent` im Manifest.
+   - Die Wärmepumpe hat im Standbild keine eigene Ebene — ihr Zustand steht im Chip.
+   - **Flüsse als Röhren** bleiben unverändert: vier Pfade auf derselben Kurve
+     (Schattenkern, Röhrenkörper, Leuchtsaum, Ladungsperlen).
 
-   **Räumliche Tiefe seit v0.6.0** (Details und Begründung: Spec 04 §5):
-   - **Licht und Schatten** — Querverlauf auf Fassade und Garagenfront,
-     Verlaufsbänder unter der Traufe und am Wandfuß, dunkle Laibungskanten in
-     jeder Öffnung, weiche Schlagschatten auf dem Boden.
-   - **Parallax** — acht Ebenen mit `data-d` (0,12 Netzmast … 0,85 Boden)
-     verschieben sich bei Zeigerbewegung bzw. Tablet-Neigung um bis zu ±9 px,
-     nur waagerecht. Boden und Horizontlinie sind über den Bildrand hinaus
-     gezeichnet, sonst blitzt beim Verschieben der Himmel durch.
-   - **Flüsse als Röhren** — vier Pfade auf derselben Kurve: Schattenkern,
-     Röhrenkörper, weicher Leuchtsaum, laufende Ladungsperlen.
-   - **Tageszeit-Licht** — `sonnenstand()` rechnet lokal (kein Cloud-Call).
-     Schattenrichtung und -länge, Himmelsverlauf, Nachtschleier und die
-     Besonnung der Ostfassade (nur vormittags) folgen der Uhrzeit;
-     Aktualisierung alle 2 Minuten.
+   Neue Ebenen erzeugt man im Mockup über `__szene.exportiereEbenen()`; dabei
+   wird der Stapel gegen einen Direktrender geprüft. `tests/test_szene3d.py`
+   sichert Vollständigkeit, Paketierung (`package-data`), Stapelreihenfolge im
+   HTML, Asset-Budget und den relativen Pfad (Ingress).
 
    Die KPI-Kacheln unter der Szene bleiben bewusst flach — das
    Basel-AI-Branding ist scharfkantig, Tiefe gibt es nur in der Szene.
 
-   Bei `prefers-reduced-motion: reduce` sind alle Bewegungen aus (auch Parallax
-   und Leuchtsaum); Tor, Auto, PV-Leuchten und Tageszeit-Licht bleiben als
-   statische Zustände sichtbar.
+   Bei `prefers-reduced-motion: reduce` sind alle Bewegungen aus (Perlen,
+   Leuchtsaum, PV-Atmen, Ladepuls); Tor, Auto, Laden und PV-Leuchten bleiben
+   als statische Zustände sichtbar.
 2. **Wärmepumpe (v0.4.0, Issue #1):** zweigeteilt in **Warmwasser**
    (Speichertemperatur, Sollwert, Modus, `BOOST`-Badge) und **Heizkreis**
    (Vorlauftemperatur, Raum-Ist/-Soll, Zustand, Außentemperatur,

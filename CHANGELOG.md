@@ -8,6 +8,27 @@ sie im Update-Dialog an. Ohne sie meldet Home Assistant
 Ausführliche Begründungen zu jeder Änderung stehen in den Specs (`specs/`) und in
 der Projektnotiz im Second Brain.
 
+## 0.21.0
+
+**Neue Hausansicht in 3D (Spec 04, Phase 9).** Die gezeichnete Ostansicht ist
+ersetzt durch eine gerenderte 3D-Ansicht von Haus und Garage nach Bauplan, fester
+Blick von vorn links. Sie besteht aus vorgerenderten Bildebenen: je Tageszeit
+(Tag, Dämmerung, Nacht) ein Grundbild und darüber transparente Ebenen für das
+Garagentor mit Enyaq, den Lade-Schein, das Leuchten der Hausdach- und der
+Garagen-PV. Die Ebenen blenden je nach Status ein; die Stärke des PV-Leuchtens
+folgt der Leistung. Alle 15 Bilder zusammen 266 KB, im Add-on gebündelt, kein
+WebGL und keine externen Anfragen.
+
+Die Chips mit den Werten sitzen jetzt in freien Bildflächen neben ihrem Objekt,
+die Batterie vorn in der Mitte. Die Energieflüsse sind unverändert. Entfallen
+sind Torablauf, Parallax und die gezeichneten Schatten — Licht und Schatten
+stecken fertig in den Bildern. Die Wärmepumpe zeigt ihren Zustand nur noch im
+Chip; ein drehendes Lüfterrad gibt es im Standbild nicht.
+
+Auf dem Handy ist der Bildausschnitt so gewählt, dass Dächer und Garagentor
+sichtbar bleiben. Bei „Bewegung reduzieren" steht alles still, die Zustände
+bleiben ablesbar.
+
 ## 0.20.0
 
 **Die Garantieladung plant mit der PV-Prognose (Issue #8, REQ-041).** Der

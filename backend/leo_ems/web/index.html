@@ -102,7 +102,7 @@
   .offline { text-align: center; padding: 2rem; color: var(--dim); font-family: var(--mono); }
   .hidden { display: none; }
 
-  /* --- Energy-Flow-Szene (Spec 04, v0.3): stilisierte Ostansicht + Overlay ---- */
+  /* --- Energy-Flow-Szene (Spec 04): 3D-Hausansicht als Bildebenen + Overlay ----- */
   .scene-card { padding: 0; overflow: hidden; }
   .scene-toggle { display: none; }  /* nur auf dem Handy sichtbar (Media-Query unten) */
   .scene { position: relative; aspect-ratio: 16/9; overflow: hidden; background: var(--panel); }
@@ -130,92 +130,31 @@
      (EF-031), sonst zeigt die Laufrichtung die Flussrichtung schon an. */
   .flow-pfeil { opacity: 0; stroke: #FFFFFF; stroke-width: 1.4; paint-order: stroke; }
   .flow-val { font-family: var(--mono); font-size: 11px; fill: var(--forest); paint-order: stroke; stroke: #FFFFFF; stroke-width: 3px; }
-  .cable { fill: none; stroke: var(--lime-ink); stroke-width: 2.5; stroke-linecap: round; }
-  .cable.laedt { stroke-dasharray: 2 6; animation: dash 1s linear infinite; }
 
-  /* --- Garage: Tor fährt hoch, Enyaq rollt ein Stück heraus ------------------
-     Ablauf, sobald der Enyaq an der Wallbox hängt (.auto-da): das Torblatt
-     fährt in 0,9 s nach oben aus dem Ausschnitt, danach rollt das Auto aus dem
-     Tor auf den Betrachter zu (leicht größer + tiefer) und bleibt stehen. */
-  #torL_blatt { transition: transform .9s cubic-bezier(.4,0,.2,1); }
-  .auto-da #torL_blatt { transform: translateY(-104px); }
-  #enyaq { opacity: 0; transform-box: fill-box; transform-origin: 50% 100%;
-    transform: translateY(-13px) scale(.90);
-    transition: transform 1.5s cubic-bezier(.22,.85,.3,1) .85s, opacity .5s ease .85s; }
-  .auto-da #enyaq { opacity: 1; transform: none; }
-
-  /* --- PV-Erzeugung: Leuchten + Schimmer über die Module --------------------
-     Spec 04 §5 verbietet großflächige Dauer-Glows (Einbrennschutz Wand-Tablet)
-     — der Effekt bleibt deshalb auf das Modulfeld begrenzt und atmet langsam
-     statt zu blinken. Intensität kommt als --pv-i aus der Erzeugungsleistung. */
-  #pv_module { transition: filter .8s ease; }
-  .pv-an #pv_module { filter: drop-shadow(0 0 4px rgba(163,230,53,.75)); }
-  #pv_glow, #pv_shimmer, .pv-funke { opacity: 0; }
-  .pv-an #pv_glow { animation: pvatmen 6s ease-in-out infinite; }
-  @keyframes pvatmen {   /* gedeckelt: die Module sollen glimmen, nicht zu grünen Kacheln werden */
-    0%, 100% { opacity: calc(var(--pv-i, .5) * .28); }
-    50%      { opacity: calc(var(--pv-i, .5) * .55); }
-  }
-  .pv-an #pv_shimmer { opacity: calc(var(--pv-i, .5) * .7); animation: pvschimmer 5.5s linear infinite; }
-  @keyframes pvschimmer { 0% { transform: translateX(-420px); } 60%, 100% { transform: translateX(420px); } }
-  .pv-an .pv-funke { animation: pvfunkeln 3.4s ease-in-out infinite; }
-  .pv-an .pv-funke:nth-of-type(2) { animation-delay: .9s; }
-  .pv-an .pv-funke:nth-of-type(3) { animation-delay: 1.8s; }
-  .pv-an .pv-funke:nth-of-type(4) { animation-delay: 2.6s; }
-  @keyframes pvfunkeln {
-    0%, 74%, 100% { opacity: 0; }
-    84%           { opacity: calc(var(--pv-i, .5) * 1); }
-  }
-
-  /* --- Garagendach-Anlage (v0.11.0) ----------------------------------------
-     Gleiche Bildsprache wie das Hausdach, eigener Zustand: `--sg-i` kommt aus
-     der Sungrow-Leistung, nicht aus der E3DC. Bis v0.10.0 war das Garagendach
-     leer — die Anlage erschien nur als Chip, während das Hausdach glimmte.
-     Die Funken sind hier bewusst zwei statt vier: die Modulfläche im Bild ist
-     kleiner, vier Funken darauf wirken wie ein Blinklicht. */
-  #sg_module { transition: filter .8s ease; }
-  .sg-an #sg_module { filter: drop-shadow(0 0 4px rgba(163,230,53,.75)); }
-  #sg_glow, .sg-funke { opacity: 0; }
-  .sg-an #sg_glow { animation: sgatmen 6s ease-in-out infinite; }
-  @keyframes sgatmen {
-    0%, 100% { opacity: calc(var(--sg-i, .5) * .28); }
-    50%      { opacity: calc(var(--sg-i, .5) * .55); }
-  }
-  .sg-an .sg-funke { animation: sgfunkeln 3.4s ease-in-out infinite; }
-  .sg-an .sg-funke:nth-of-type(2) { animation-delay: 1.7s; }
-  @keyframes sgfunkeln {   /* eigene Kurve, weil sie an --sg-i hängt, nicht an --pv-i */
-    0%, 74%, 100% { opacity: 0; }
-    84%           { opacity: calc(var(--sg-i, .5) * 1); }
-  }
-
-  /* --- Tiefe: Parallax-Ebenen + Sonnenlicht auf den Ostflächen --------------
-     Jede .lyr trägt ihre Tiefe als data-d (0 = Horizont, 1 = ganz vorn); das
-     JS setzt daraus den transform. Nur waagerecht, damit unten nie eine Lücke
-     aufreißt. Die Federung macht das CSS. */
-  .lyr { transition: transform .45s cubic-bezier(.22,.7,.3,1); }
-  /* Vormittags steht die Sonne im Osten und trifft genau diese Flächen */
-  .ostlicht { opacity: var(--fassade-licht, 0); transition: opacity 2s linear; }
-  #schatten, #nachtschleier { transition: opacity 2s linear; }
-
-  /* --- Wärmepumpe: Lüfterrad dreht, solange die Anlage läuft ---------------- */
-  .wp-fan { transform-box: fill-box; transform-origin: center;
-    animation: wpdreh 2.6s linear infinite; animation-play-state: paused; }
-  .wp-an .wp-fan { animation-play-state: running; }
-  .wp-an.wp-boost .wp-fan { animation-duration: 1.2s; }
-  @keyframes wpdreh { to { transform: rotate(360deg); } }
+  /* --- 3D-Hausansicht: gestapelte WebP-Ebenen (Spec 04, Phase 9) --------------
+     Grundbild + transparente Ebenen, die nur die Pixel ihres Zustands enthalten.
+     Sichtbar werden sie über die Klassen an .scene, die updateScene() setzt;
+     die PV-Stärke steckt in --pv-d / --sg-d (Deckkraft 0…1 aus der Leistung). */
+  .scene .bg .eb { position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 50% 15%; opacity: 0; transition: opacity .9s ease; }
+  /* object-position greift nur im Handy-Band (130 px hoch, Bild wird beschnitten):
+     15 % hält Dächer und Garagentor im Ausschnitt. Auf 16:9 wird nichts beschnitten. */
+  .scene .bg .eb[data-eb="grund"] { opacity: 1; transition: none; }
+  .auto-da .eb[data-eb="enyaq"] { opacity: 1; }
+  .auto-da.laedt .eb[data-eb="laden"] { opacity: 1; animation: ladepuls 2.8s ease-in-out infinite; }
+  @keyframes ladepuls { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+  /* PV atmet langsam statt zu blinken (Einbrennschutz Wand-Tablet, §5) und bleibt
+     auf die Modulflächen begrenzt — mehr enthalten die PV-Ebenen nicht. */
+  .pv-an .eb[data-eb="pv-haus"] { opacity: var(--pv-d, 0); animation: pvatmen 6s ease-in-out infinite; }
+  .sg-an .eb[data-eb="pv-garage"] { opacity: var(--sg-d, 0); animation: sgatmen 6s ease-in-out infinite; }
+  @keyframes pvatmen { 0%, 100% { opacity: calc(var(--pv-d, 0) * .8); } 50% { opacity: var(--pv-d, 0); } }
+  @keyframes sgatmen { 0%, 100% { opacity: calc(var(--sg-d, 0) * .8); } 50% { opacity: var(--sg-d, 0); } }
 
   @media (prefers-reduced-motion: reduce) {
     .flow.on { animation: none; stroke-dasharray: none; opacity: .9; }
-    .cable.laedt { animation: none; stroke-dasharray: none; }
-    #torL_blatt, #enyaq { transition: none; }
-    .lyr { transition: none; transform: none !important; }   /* kein Parallax */
     .flow-saum.on { animation: none; stroke-dasharray: none; opacity: .3; }
     .flow-pfeil.on { opacity: .95; }
-    .pv-an #pv_glow { animation: none; opacity: calc(var(--pv-i, .5) * .45); }
-    .pv-an #pv_shimmer, .pv-an .pv-funke { animation: none; opacity: 0; }
-    .sg-an #sg_glow { animation: none; opacity: calc(var(--sg-i, .5) * .45); }
-    .sg-an .sg-funke { animation: none; opacity: 0; }
-    .wp-fan { animation: none; }
+    .scene .bg .eb { transition: none; animation: none !important; }   /* Zustände bleiben statisch ablesbar */
   }
 
   .chip { cursor: pointer; }
@@ -446,361 +385,18 @@
       <button class="scene-toggle" id="scene-toggle" type="button" aria-expanded="false" aria-controls="scene">
         <span>Hausansicht</span><span class="st-status" id="st-status">—</span>
       </button>
-      <div class="scene" id="scene" role="img" aria-label="Energiefluss-Szene: Haus-Ostansicht mit Garage, PV, Batterie, Wallbox, Wärmepumpe und Netzanschluss">
-        <!-- Stilisierte Ostansicht nach Bauplan (docs/referenz/HausAnsichten.pdf).
-             Maßstab 40 px/m: Garage 6 m (2 Tore, freistehend), 5 m Abstand, Haus ~10 m Traufseite. -->
-        <svg class="bg" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-          <defs>
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F1F6EF"/>
-            </linearGradient>
-            <linearGradient id="glas" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#E3F1F8"/><stop offset="1" stop-color="#C9E2EF"/>
-            </linearGradient>
-            <linearGradient id="dach" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#CDD3CC"/><stop offset="1" stop-color="#BBC3BA"/>
-            </linearGradient>
-            <!-- Torausschnitt: das Torblatt fährt hier nach oben heraus -->
-            <clipPath id="clipTorL"><rect x="62" y="366" width="94" height="104"/></clipPath>
-            <!-- Modulfeld: begrenzt Schimmerband und Leuchten exakt auf die Module -->
-            <clipPath id="clipPV">
-              <rect x="500" y="146" width="68" height="30"/><rect x="574" y="146" width="68" height="30"/>
-              <rect x="648" y="146" width="68" height="30"/><rect x="722" y="146" width="68" height="30"/>
-              <rect x="796" y="146" width="68" height="30"/>
-              <rect x="497" y="181" width="68" height="30"/><rect x="571" y="181" width="68" height="30"/>
-              <rect x="645" y="181" width="68" height="30"/><rect x="719" y="181" width="68" height="30"/>
-              <rect x="793" y="181" width="68" height="30"/>
-            </clipPath>
-            <linearGradient id="pvleucht" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#DFFF9E"/><stop offset="1" stop-color="#A3E635"/>
-            </linearGradient>
-            <linearGradient id="pvglanz" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
-              <stop offset=".5" stop-color="#FFFFFF" stop-opacity=".95"/>
-              <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-            </linearGradient>
-            <!-- Ein Lüfterblatt, 5x rotiert verwendet (Wärmepumpe) -->
-            <path id="wpblatt" d="M0,0 C3.5,-7.5 9.5,-10.5 12.5,-9 C10.5,-2.5 5,1.5 0,0 Z"/>
-            <!-- Plastik: weiche Schlagschatten, Wandfuß-Verschattung, Fassadenverlauf -->
-            <filter id="weich" x="-20%" y="-60%" width="140%" height="260%">
-              <feGaussianBlur stdDeviation="3.5"/>
-            </filter>
-            <linearGradient id="wandfuss" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#2E3B35" stop-opacity="0"/>
-              <stop offset="1" stop-color="#2E3B35" stop-opacity=".16"/>
-            </linearGradient>
-            <linearGradient id="fassade" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EDF1EA"/>
-            </linearGradient>
-            <linearGradient id="traufe" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#2E3B35" stop-opacity=".18"/>
-              <stop offset="1" stop-color="#2E3B35" stop-opacity="0"/>
-            </linearGradient>
-            <!-- Tageszeit: warmes Sonnenlicht auf den ostseitigen Flächen -->
-            <linearGradient id="sonnenlicht" x1="0" y1="0" x2="0" y2="1">
-              <stop id="sl-o" offset="0" stop-color="#FFD9A0" stop-opacity=".9"/>
-              <stop id="sl-u" offset="1" stop-color="#FFC97A" stop-opacity=".35"/>
-            </linearGradient>
-          </defs>
-          <rect width="960" height="540" fill="url(#sky)"/>
-
-          <!-- Boden + Einfahrt (gepflastert, nur vor der Garage) -->
-          <g class="lyr" data-d=".85">
-            <!-- über den Bildrand hinaus gezeichnet: die Ebene wandert beim Parallax
-                 bis zu 8 px zur Seite, sonst blitzt dort der Himmel durch -->
-            <rect x="-20" y="470" width="1000" height="70" fill="#E9EEE6"/>
-            <line x1="-20" y1="470" x2="980" y2="470" stroke="#C4CEc0" stroke-width="1.5"/>
-            <rect x="30" y="470" width="260" height="70" fill="#E2E8DE"/>
-            <g stroke="#CDD6C8" stroke-width="1">
-              <line x1="30" y1="492" x2="290" y2="492"/><line x1="30" y1="514" x2="290" y2="514"/>
-              <line x1="110" y1="470" x2="104" y2="540"/><line x1="200" y1="470" x2="194" y2="540"/>
-              <line x1="288" y1="470" x2="282" y2="540"/>
-            </g>
-          </g>
-
-          <!-- Schlagschatten auf dem Boden. Die Pfade baut updateLicht() aus dem
-               Sonnenstand — Richtung und Länge folgen der Tageszeit. -->
-          <g class="lyr" data-d=".55"><g id="schatten" fill="#2E3B35" filter="url(#weich)" opacity=".14"></g></g>
-
-          <!-- Garage (freistehend, 6 m x 3 m, Flachdach ohne Überstand) -->
-          <g class="lyr" data-d=".70">
-          <!-- PV-Anlage Garagendach (v0.11.0): Ost/West-Aufständerung, 15°.
-               Sechs Zacken = sechs Modulpaare = die 12 realen Module, je Flanke
-               ein String an einem MPPT-Eingang. Die Ostflanken (links steigend)
-               sind heller, weil sie im Bild der Vormittagssonne zugewandt sind —
-               dieselbe Lichtlogik wie .ostlicht an der Fassade. -->
-          <g id="sg_module">
-            <g fill="#2F3E46" stroke="#1F2A30" stroke-width=".6">
-              <polygon points="44,330 44,327 62,314 62,317"/>
-              <polygon points="83,330 83,327 101,314 101,317"/>
-              <polygon points="122,330 122,327 140,314 140,317"/>
-              <polygon points="161,330 161,327 179,314 179,317"/>
-              <polygon points="200,330 200,327 218,314 218,317"/>
-              <polygon points="239,330 239,327 257,314 257,317"/>
-            </g>
-            <g fill="#26333A" stroke="#1F2A30" stroke-width=".6">
-              <polygon points="62,314 62,317 80,330 80,327"/>
-              <polygon points="101,314 101,317 119,330 119,327"/>
-              <polygon points="140,314 140,317 158,330 158,327"/>
-              <polygon points="179,314 179,317 197,330 197,327"/>
-              <polygon points="218,314 218,317 236,330 236,327"/>
-              <polygon points="257,314 257,317 275,330 275,327"/>
-            </g>
-            <!-- Ständerfüße: ohne sie schwebt das Zickzack über dem Dach -->
-            <g stroke="#7C8A7E" stroke-width="1" opacity=".65">
-              <line x1="62" y1="317" x2="62" y2="330"/><line x1="101" y1="317" x2="101" y2="330"/>
-              <line x1="140" y1="317" x2="140" y2="330"/><line x1="179" y1="317" x2="179" y2="330"/>
-              <line x1="218" y1="317" x2="218" y2="330"/><line x1="257" y1="317" x2="257" y2="330"/>
-            </g>
-          </g>
-          <rect id="sg_glow" x="42" y="310" width="236" height="22" fill="url(#pvleucht)"/>
-          <path class="sg-funke" d="M108,318 l2,4.6 4.6,2 -4.6,2 -2,4.6 -2,-4.6 -4.6,-2 4.6,-2 Z"/>
-          <path class="sg-funke" d="M224,320 l1.8,4.2 4.2,1.8 -4.2,1.8 -1.8,4.2 -1.8,-4.2 -4.2,-1.8 4.2,-1.8 Z"/>
-          <rect x="40" y="330" width="240" height="14" fill="url(#dach)" stroke="#9AA69A" stroke-width="1"/>
-          <rect x="40" y="344" width="240" height="126" fill="url(#fassade)" stroke="#B9C4B6" stroke-width="1.5"/>
-          <rect x="40" y="344" width="240" height="9" fill="url(#traufe)"/>
-          <rect x="40" y="452" width="240" height="18" fill="url(#wandfuss)"/>
-          <rect class="ostlicht" x="40" y="344" width="240" height="126" fill="url(#sonnenlicht)"/>
-          <!-- Tor links: Garageninneres (immer gezeichnet) + Wallbox innen links.
-               Das Torblatt darüber fährt bei .auto-da nach oben und gibt es frei. -->
-          <g id="torL_auf">
-            <rect x="62" y="366" width="94" height="104" fill="#41504A"/>
-            <rect x="62" y="366" width="94" height="16" fill="#DEE3DC" stroke="#A7B2A6" stroke-width="1"/>
-            <line x1="62" y1="374" x2="156" y2="374" stroke="#A7B2A6" stroke-width="1"/>
-            <rect x="66" y="382" width="86" height="4" fill="#2E3B35"/>
-            <g id="wallbox_unit">
-              <rect x="63" y="382" width="11" height="16" rx="1.5" fill="#EDF0EA" stroke="#7C8A7E" stroke-width="1"/>
-              <circle cx="68.5" cy="388" r="2.6" fill="none" stroke="#65A30D" stroke-width="1.3"/>
-            </g>
-          </g>
-          <!-- Torblatt links: Sektionaltor mit 4 Paneelen + Griff, im Ausschnitt geführt -->
-          <g clip-path="url(#clipTorL)">
-            <g id="torL_blatt">
-              <rect x="62" y="366" width="94" height="104" fill="#DEE3DC" stroke="#A7B2A6" stroke-width="1.5"/>
-              <line x1="62" y1="392" x2="156" y2="392" stroke="#A7B2A6" stroke-width="1"/>
-              <line x1="62" y1="418" x2="156" y2="418" stroke="#A7B2A6" stroke-width="1"/>
-              <line x1="62" y1="444" x2="156" y2="444" stroke="#A7B2A6" stroke-width="1"/>
-              <rect x="102" y="452" width="14" height="4" rx="2" fill="#8A968C"/>
-            </g>
-          </g>
-          <!-- Tor rechts (symmetrisch, immer zu) -->
-          <g>
-            <rect x="164" y="366" width="94" height="104" fill="#DEE3DC" stroke="#A7B2A6" stroke-width="1.5"/>
-            <line x1="164" y1="392" x2="258" y2="392" stroke="#A7B2A6" stroke-width="1"/>
-            <line x1="164" y1="418" x2="258" y2="418" stroke="#A7B2A6" stroke-width="1"/>
-            <line x1="164" y1="444" x2="258" y2="444" stroke="#A7B2A6" stroke-width="1"/>
-            <rect x="204" y="452" width="14" height="4" rx="2" fill="#8A968C"/>
-          </g>
-          </g>
-
-          <!-- Haus (Ostansicht nach Bauplan, Traufseite ~10 m) -->
-          <g class="lyr" data-d=".28">
-          <polygon points="488,138 872,138 892,222 468,222" fill="url(#dach)" stroke="#9AA69A" stroke-width="1.5"/>
-          <line x1="488" y1="141" x2="872" y2="141" stroke="#9AA69A" stroke-width="2"/>
-          <g stroke="#AEB6AD" stroke-width=".8" opacity=".8">
-            <line x1="482" y1="160" x2="878" y2="160"/><line x1="477" y1="180" x2="883" y2="180"/>
-            <line x1="472" y1="200" x2="888" y2="200"/>
-          </g>
-          <!-- PV 2x5 Module auf der Ost-Dachfläche.
-               Bei Erzeugung (.pv-an): Modulfeld glimmt lime auf, ein Glanzband
-               wandert darüber, einzelne Ecken funkeln. -->
-          <g id="pv_feld">
-            <g id="pv_module" fill="#2E3D4E" stroke="#8FA0B4" stroke-width="1.2">
-              <rect x="500" y="146" width="68" height="30"/><rect x="574" y="146" width="68" height="30"/>
-              <rect x="648" y="146" width="68" height="30"/><rect x="722" y="146" width="68" height="30"/>
-              <rect x="796" y="146" width="68" height="30"/>
-              <rect x="497" y="181" width="68" height="30"/><rect x="571" y="181" width="68" height="30"/>
-              <rect x="645" y="181" width="68" height="30"/><rect x="719" y="181" width="68" height="30"/>
-              <rect x="793" y="181" width="68" height="30"/>
-            </g>
-            <g stroke="#46586C" stroke-width=".7">
-              <line x1="500" y1="161" x2="864" y2="161"/><line x1="497" y1="196" x2="861" y2="196"/>
-              <line x1="523" y1="146" x2="523" y2="176"/><line x1="545" y1="146" x2="545" y2="176"/>
-              <line x1="597" y1="146" x2="597" y2="176"/><line x1="619" y1="146" x2="619" y2="176"/>
-              <line x1="671" y1="146" x2="671" y2="176"/><line x1="693" y1="146" x2="693" y2="176"/>
-              <line x1="745" y1="146" x2="745" y2="176"/><line x1="767" y1="146" x2="767" y2="176"/>
-              <line x1="819" y1="146" x2="819" y2="176"/><line x1="841" y1="146" x2="841" y2="176"/>
-              <line x1="520" y1="181" x2="520" y2="211"/><line x1="542" y1="181" x2="542" y2="211"/>
-              <line x1="594" y1="181" x2="594" y2="211"/><line x1="616" y1="181" x2="616" y2="211"/>
-              <line x1="668" y1="181" x2="668" y2="211"/><line x1="690" y1="181" x2="690" y2="211"/>
-              <line x1="742" y1="181" x2="742" y2="211"/><line x1="764" y1="181" x2="764" y2="211"/>
-              <line x1="816" y1="181" x2="816" y2="211"/><line x1="838" y1="181" x2="838" y2="211"/>
-            </g>
-            <!-- Leuchten + Glanzband, beides exakt auf die Modulflächen geclippt -->
-            <g clip-path="url(#clipPV)">
-              <rect id="pv_glow" x="490" y="140" width="384" height="78" fill="url(#pvleucht)"/>
-              <polygon id="pv_shimmer" points="512,138 556,138 522,220 478,220" fill="url(#pvglanz)"/>
-            </g>
-            <g fill="#FFFFFF">
-              <path class="pv-funke" d="M566,150 l2.4,5.6 5.6,2.4 -5.6,2.4 -2.4,5.6 -2.4,-5.6 -5.6,-2.4 5.6,-2.4 Z"/>
-              <path class="pv-funke" d="M716,205 l2,4.6 4.6,2 -4.6,2 -2,4.6 -2,-4.6 -4.6,-2 4.6,-2 Z"/>
-              <path class="pv-funke" d="M792,152 l2.2,5.2 5.2,2.2 -5.2,2.2 -2.2,5.2 -2.2,-5.2 -5.2,-2.2 5.2,-2.2 Z"/>
-              <path class="pv-funke" d="M620,190 l1.8,4.2 4.2,1.8 -4.2,1.8 -1.8,4.2 -1.8,-4.2 -4.2,-1.8 4.2,-1.8 Z"/>
-            </g>
-          </g>
-          <!-- Fassade + Traufschatten + Sockel + Regenfallrohre -->
-          <rect x="480" y="222" width="400" height="248" fill="url(#fassade)" stroke="#B9C4B6" stroke-width="1.5"/>
-          <rect x="480" y="222" width="400" height="14" fill="url(#traufe)"/>
-          <rect x="480" y="446" width="400" height="24" fill="url(#wandfuss)"/>
-          <rect class="ostlicht" x="480" y="222" width="400" height="248" fill="url(#sonnenlicht)"/>
-          <rect x="480" y="462" width="400" height="8" fill="#E4E9E1"/>
-          <line x1="474" y1="222" x2="474" y2="470" stroke="#AEB6AD" stroke-width="3"/>
-          <line x1="886" y1="222" x2="886" y2="470" stroke="#AEB6AD" stroke-width="3"/>
-          <!-- OG nach Plan: Doppelfenster links (mit Lüftungsgitter), 2 schmale Einzelfenster -->
-          <g>
-            <rect x="548" y="250" width="12" height="12" fill="#EDF0EA" stroke="#A7B2A6" stroke-width="1"/>
-            <rect x="566" y="246" width="46" height="56" fill="url(#glas)" stroke="#7C8A7E" stroke-width="2"/>
-            <line x1="589" y1="246" x2="589" y2="302" stroke="#7C8A7E" stroke-width="2"/>
-            <rect x="644" y="246" width="25" height="56" fill="url(#glas)" stroke="#7C8A7E" stroke-width="2"/>
-            <rect x="760" y="246" width="24" height="56" fill="url(#glas)" stroke="#7C8A7E" stroke-width="2"/>
-          </g>
-          <!-- EG nach Plan: bodentiefes Fenster, Haustür mit Seitenteil, Lüftungsgitter -->
-          <g>
-            <rect x="643" y="368" width="24" height="94" fill="url(#glas)" stroke="#7C8A7E" stroke-width="2"/>
-            <rect x="729" y="368" width="17" height="94" fill="url(#glas)" stroke="#7C8A7E" stroke-width="2"/>
-            <rect x="748" y="368" width="36" height="96" fill="#6B7280" stroke="#4B5563" stroke-width="1.5"/>
-            <rect x="762" y="380" width="8" height="56" rx="2" fill="#D5DBE2"/>
-            <circle cx="756" cy="418" r="1.8" fill="#D5DBE2"/>
-            <rect x="742" y="464" width="48" height="6" fill="#CDD5CB" stroke="#AEB6AD" stroke-width="1"/>
-            <rect x="830" y="374" width="10" height="10" fill="#EDF0EA" stroke="#A7B2A6" stroke-width="1"/>
-          </g>
-          <!-- Laibungen: dunkle Kante oben/links in jeder Öffnung — lässt Fenster
-               und Tür in der Fassade zurückspringen statt aufgeklebt zu wirken -->
-          <g fill="#2E3B35" opacity=".22">
-            <rect x="566" y="246" width="46" height="3"/><rect x="566" y="246" width="2.5" height="56"/>
-            <rect x="644" y="246" width="25" height="3"/><rect x="644" y="246" width="2.5" height="56"/>
-            <rect x="760" y="246" width="24" height="3"/><rect x="760" y="246" width="2.5" height="56"/>
-            <rect x="643" y="368" width="24" height="3"/><rect x="643" y="368" width="2.5" height="94"/>
-            <rect x="729" y="368" width="17" height="3"/><rect x="729" y="368" width="2.5" height="94"/>
-            <rect x="748" y="368" width="36" height="3"/><rect x="748" y="368" width="2.5" height="96"/>
-          </g>
-          </g>
-
-          <!-- Terrassenüberdachung (endet ~1 m vor der Garage, Pfosten mit Dachüberstand) -->
-          <g class="lyr" data-d=".50"><g id="terrasse">
-            <rect x="322" y="464" width="158" height="6" fill="#E5DFD0" stroke="#C9C2AE" stroke-width="1"/>
-            <g stroke="#C9C2AE" stroke-width=".8">
-              <line x1="350" y1="464" x2="350" y2="470"/><line x1="382" y1="464" x2="382" y2="470"/>
-              <line x1="414" y1="464" x2="414" y2="470"/><line x1="446" y1="464" x2="446" y2="470"/>
-            </g>
-            <polygon points="480,342 320,352 320,359 480,349" fill="#DDE9F0" opacity=".9" stroke="#9AA69A" stroke-width="1.2"/>
-            <g stroke="#AEB6AD" stroke-width="1">
-              <line x1="348" y1="357" x2="348" y2="362"/><line x1="392" y1="354" x2="392" y2="359"/>
-              <line x1="436" y1="351" x2="436" y2="356"/>
-            </g>
-            <rect x="332" y="358" width="4" height="106" fill="#8A968C"/>
-            <line x1="336" y1="368" x2="354" y2="357" stroke="#8A968C" stroke-width="2"/>
-            <!-- Blauregen am Pfosten -->
-            <g id="blauregen">
-              <path d="M338,464 C330,442 342,424 333,402 C328,388 337,374 333,360"
-                fill="none" stroke="#8A7355" stroke-width="2"/>
-              <path d="M333,360 C324,356 314,357 306,361" fill="none" stroke="#8A7355" stroke-width="1.5"/>
-              <path d="M334,362 C342,357 350,356 358,358" fill="none" stroke="#8A7355" stroke-width="1.5"/>
-              <g fill="#9FBE7F" stroke="#7EA25F" stroke-width=".6">
-                <circle cx="312" cy="360" r="5"/><circle cx="322" cy="356" r="6"/>
-                <circle cx="334" cy="354" r="6"/><circle cx="346" cy="356" r="5"/>
-                <circle cx="356" cy="359" r="4"/><circle cx="330" cy="366" r="4"/>
-                <circle cx="336" cy="410" r="3.5"/><circle cx="334" cy="432" r="3"/>
-              </g>
-              <g fill="#B7A6D9" stroke="#9F8AC9" stroke-width=".5">
-                <circle cx="314" cy="368" r="3"/><circle cx="313" cy="374" r="2.6"/><circle cx="312" cy="379" r="2"/>
-                <circle cx="327" cy="372" r="3"/><circle cx="326" cy="379" r="2.6"/><circle cx="325" cy="385" r="2"/>
-                <circle cx="342" cy="366" r="3"/><circle cx="341" cy="372" r="2.6"/><circle cx="340" cy="377" r="2"/>
-                <circle cx="352" cy="364" r="2.6"/><circle cx="351" cy="369" r="2"/>
-              </g>
-            </g>
-          </g></g>
-
-          <!-- Wärmepumpe: Vaillant aroTHERM plus, Monoblock-Frontansicht nach Leos
-               Skizze (großes Lüftergitter links, glatte Technikblende rechts,
-               abgesetzter Deckel, Bodenkonsole). 30 % größer als v0.3:
-               Korpus 60x50 statt 46x40. Das Lüfterrad dreht bei .wp-an. -->
-          <g class="lyr" data-d=".42"><g id="wp_unit">
-            <!-- Bodenkonsole mit Schwingungsdämpfern -->
-            <rect x="498" y="458" width="11" height="8" fill="#B7C0B6"/>
-            <rect x="539" y="458" width="11" height="8" fill="#B7C0B6"/>
-            <rect x="489" y="464" width="70" height="6" rx="1" fill="#DEE3DC" stroke="#9AA69A" stroke-width="1"/>
-            <!-- Korpus + abgesetzter Deckel + Technikblende rechts -->
-            <rect x="494" y="414" width="60" height="50" rx="2.5" fill="#F7F9F5" stroke="#8A968C" stroke-width="1.5"/>
-            <rect x="492" y="409" width="64" height="7" rx="2" fill="#DEE3DC" stroke="#8A968C" stroke-width="1.2"/>
-            <rect x="536" y="415" width="17" height="48" fill="#EDF0EA"/>
-            <line x1="536" y1="415" x2="536" y2="463" stroke="#B7C0B6" stroke-width="1"/>
-            <rect x="540" y="422" width="10" height="3" rx="1" fill="#CDD5CB"/>
-            <rect x="540" y="447" width="10" height="12" rx="1" fill="#F7F9F5" stroke="#C4CEC0" stroke-width=".8"/>
-            <!-- Lüfteröffnung: vertiefter Ring, darin das drehende Rad, davor das Gitter -->
-            <circle cx="515" cy="439" r="19.5" fill="#EDF0EA" stroke="#C4CEC0" stroke-width="1"/>
-            <g class="wp-fan" fill="#E1E7DE" stroke="#AEB6AD" stroke-width=".7">
-              <circle cx="515" cy="439" r="16.5" fill="none" stroke="none"/>
-              <g transform="translate(515,439)">
-                <use href="#wpblatt"/>
-                <use href="#wpblatt" transform="rotate(72)"/>
-                <use href="#wpblatt" transform="rotate(144)"/>
-                <use href="#wpblatt" transform="rotate(216)"/>
-                <use href="#wpblatt" transform="rotate(288)"/>
-              </g>
-            </g>
-            <circle cx="515" cy="439" r="4.5" fill="#CDD5CB" stroke="#9AA69A" stroke-width="1"/>
-            <g fill="none" stroke="#C4CEC0" stroke-width=".8">
-              <circle cx="515" cy="439" r="7"/><circle cx="515" cy="439" r="11"/><circle cx="515" cy="439" r="15"/>
-              <line x1="519" y1="439" x2="533" y2="439"/><line x1="511" y1="439" x2="497" y2="439"/>
-              <line x1="515" y1="435" x2="515" y2="421"/><line x1="515" y1="443" x2="515" y2="457"/>
-              <line x1="517.8" y1="436.2" x2="527.7" y2="426.3"/><line x1="512.2" y1="441.8" x2="502.3" y2="451.7"/>
-              <line x1="512.2" y1="436.2" x2="502.3" y2="426.3"/><line x1="517.8" y1="441.8" x2="527.7" y2="451.7"/>
-            </g>
-            <circle cx="515" cy="439" r="18.5" fill="none" stroke="#9AA69A" stroke-width="1.5"/>
-          </g></g>
-
-          <!-- Enyaq frontal im offenen linken Garagentor (nur sichtbar wenn verbunden) -->
-          <g class="lyr" data-d=".70"><g id="enyaq">
-            <path id="cable" class="cable" d="M68,398 C66,414 66,430 69,441"/>
-            <ellipse cx="109" cy="468" rx="36" ry="4" fill="#2E3B35" opacity=".5"/>
-            <path d="M75,470 L75,438 Q75,428 80,424 L84,416 Q86,411 93,411 L125,411 Q132,411 134,416 L138,424 Q143,428 143,438 L143,470 Z"
-              fill="#F2F4F1" stroke="#7C8A7E" stroke-width="1.8"/>
-            <path d="M86,419 Q88,414 94,414 L124,414 Q130,414 132,419 L134,425 L84,425 Z"
-              fill="url(#glas)" stroke="#7C8A7E" stroke-width="1"/>
-            <rect x="70" y="427" width="6" height="5" rx="1.5" fill="#F2F4F1" stroke="#7C8A7E" stroke-width="1"/>
-            <rect x="142" y="427" width="6" height="5" rx="1.5" fill="#F2F4F1" stroke="#7C8A7E" stroke-width="1"/>
-            <path d="M83,429 Q109,434 135,429" fill="none" stroke="#AEB6AD" stroke-width="1"/>
-            <polygon points="80,434 95,436 95,440 80,439" fill="#DCE7EE" stroke="#7C8A7E" stroke-width="1"/>
-            <polygon points="138,434 123,436 123,440 138,439" fill="#DCE7EE" stroke="#7C8A7E" stroke-width="1"/>
-            <path d="M96,433 L122,433 L124,437 L122,446 L96,446 L94,437 Z" fill="#3F4A44" stroke="#8A968C" stroke-width="1.2"/>
-            <g stroke="#6B7A6E" stroke-width=".8">
-              <line x1="99" y1="434" x2="99" y2="445"/><line x1="103" y1="434" x2="103" y2="445"/>
-              <line x1="107" y1="434" x2="107" y2="445"/><line x1="111" y1="434" x2="111" y2="445"/>
-              <line x1="115" y1="434" x2="115" y2="445"/><line x1="119" y1="434" x2="119" y2="445"/>
-            </g>
-            <rect x="99" y="449" width="20" height="6" rx="1" fill="#FFFFFF" stroke="#9AA69A" stroke-width=".8"/>
-            <rect x="88" y="457" width="42" height="7" rx="2" fill="#3F4A44"/>
-            <rect x="77" y="461" width="10" height="9" rx="2" fill="#3F4A44"/>
-            <rect x="131" y="461" width="10" height="9" rx="2" fill="#3F4A44"/>
-            <rect x="65" y="441" width="7" height="7" rx="1" fill="#65A30D"/>
-          </g></g>
-
-          <!-- Netzanschluss rechts: Mast mit Traversen, Isolatoren + Leitungen -->
-          <g class="lyr" data-d=".12">
-            <line x1="926" y1="470" x2="926" y2="248" stroke="#8A968C" stroke-width="4"/>
-            <line x1="900" y1="268" x2="952" y2="268" stroke="#8A968C" stroke-width="3"/>
-            <line x1="906" y1="292" x2="946" y2="292" stroke="#8A968C" stroke-width="3"/>
-            <g fill="#6B7A6E">
-              <rect x="902" y="262" width="4" height="6"/><rect x="946" y="262" width="4" height="6"/>
-              <rect x="908" y="286" width="4" height="6"/><rect x="940" y="286" width="4" height="6"/>
-            </g>
-            <path d="M904,268 Q880,300 886,340" fill="none" stroke="#AEB6AD" stroke-width="1.2"/>
-            <path d="M948,268 Q960,274 960,282" fill="none" stroke="#AEB6AD" stroke-width="1.2"/>
-            <path d="M944,292 Q960,298 960,306" fill="none" stroke="#AEB6AD" stroke-width="1.2"/>
-          </g>
-
-          <!-- Bepflanzung -->
-          <g class="lyr" data-d=".18">
-            <ellipse cx="906" cy="462" rx="16" ry="10" fill="#DDE7D3" stroke="#B9C9AB" stroke-width="1"/>
-            <ellipse cx="890" cy="466" rx="11" ry="7" fill="#D3E0C7" stroke="#B9C9AB" stroke-width="1"/>
-            <ellipse cx="20" cy="464" rx="18" ry="11" fill="#DDE7D3" stroke="#B9C9AB" stroke-width="1"/>
-          </g>
-
-          <!-- Kühler Nachtschleier über die ganze Szene: legt sich mit sinkender
-               Sonne über alles, damit nicht nur der Himmel Abend wird. -->
-          <rect id="nachtschleier" width="960" height="540" fill="#3A5570" opacity="0" pointer-events="none"/>
-        </svg>
+      <div class="scene" id="scene" role="img" aria-label="Energiefluss-Szene: 3D-Ansicht von Haus und Garage mit PV, Batterie, Wallbox, Wärmepumpe und Netzanschluss">
+        <!-- 3D-Hausansicht (Spec 04, Phase 9): vorgerenderte WebP-Ebenen aus
+             docs/mockups/energy-flow-3d.html, gestapelt wie in assets/szene3d/szene3d.json.
+             Die Tageszeit wählt den Bildsatz, die Deckkraft der Ebenen zeigt den Zustand.
+             Reihenfolge = Stapelreihenfolge; ein Test prüft sie gegen das Manifest. -->
+        <div class="bg" id="bg3d" aria-hidden="true">
+          <img class="eb" data-eb="grund" alt="" decoding="async">
+          <img class="eb" data-eb="enyaq" alt="" decoding="async">
+          <img class="eb" data-eb="laden" alt="" decoding="async">
+          <img class="eb" data-eb="pv-haus" alt="" decoding="async">
+          <img class="eb" data-eb="pv-garage" alt="" decoding="async">
+        </div>
 
         <div class="kopf" id="kopf">—</div>
         <svg class="overlay" viewBox="0 0 960 540" id="ov"></svg>
@@ -1183,7 +779,7 @@ const entladeText = st =>
   : st.entladelimit_art === "freigabe" ? "freigegeben bis " + w(st.entladelimit_w) + " fürs Auto"
   : "keine — Batterie frei";
 
-// ---------- Energy-Flow-Szene (Spec 04, v0.3) --------------------------------
+// ---------- Energy-Flow-Szene (Spec 04) --------------------------------------
 // Stilisierte Ostansicht (SVG-Hintergrund im Markup) + Funktions-Ebene als
 // Overlay: Knoten-Chips, Flusslinien mit kW-Werten, Detail-Panels, Schema-Modus.
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -1211,15 +807,18 @@ function hysterese(id, v) {
   return !!flussAn[id];
 }
 
-// Knoten-Anker in viewBox-Koordinaten 960x540 (deckungsgleich mit dem Hintergrund)
+// Chip-Mitten in viewBox-Koordinaten 960x540 — deckungsgleich mit den 16:9-Ebenen
+// der 3D-Ansicht. Die Chips sitzen neben ihrem Objekt in freier Fläche (Himmel,
+// Rasen), damit sie Dach, Tor und Fassade nicht verdecken; die Objektpunkte
+// selbst stehen als anker_prozent in assets/szene3d/szene3d.json.
 const ANKER = {
-  pv:      { x: 690, y: 180, w: 118, t: "PV E3DC" },
-  sungrow: { x: 160, y: 296, w: 158, t: "PV Sungrow" },
-  wallbox: { x: 110, y: 505, w: 128, t: "Wallbox" },
-  wp:      { x: 430, y: 505, w: 162, t: "Wärmepumpe" },
-  haus:    { x: 680, y: 330, w: 108, t: "Haus" },
-  batt:    { x: 592, y: 505, w: 138, t: "Batterie" },
-  netz:    { x: 898, y: 310, w: 108, t: "Netz" },
+  pv:      { x: 770, y: 42,  w: 118, t: "PV E3DC" },
+  sungrow: { x: 215, y: 150, w: 158, t: "PV Sungrow" },
+  wallbox: { x: 180, y: 345, w: 128, t: "Wallbox" },
+  wp:      { x: 600, y: 380, w: 162, t: "Wärmepumpe" },
+  haus:    { x: 650, y: 215, w: 108, t: "Haus" },
+  batt:    { x: 455, y: 470, w: 138, t: "Batterie" },   // vorn Mitte: rechts kreuzte der Bogen PV→Batterie den Netzfluss
+  netz:    { x: 885, y: 175, w: 108, t: "Netz" },
 };
 const CHIP_H = 44;
 const FLOW_IDS = ["pv", "sungrow", "batt", "netz", "wallbox"];
@@ -1375,18 +974,18 @@ function updateScene(st) {
   kopf.classList.toggle("warnung", e3dcWeg(st));
   $("st-status").textContent = st.grund || "—";   // Status auch im eingeklappten Toggle-Knopf
 
-  // Hintergrund-Zustände. Alles über Klassen an .scene, die Abläufe selbst
-  // stecken im CSS (Tor hoch → Enyaq rollt heraus, PV-Leuchten, WP-Lüfter).
+  // Hintergrund-Zustände. Alles über Klassen an .scene; welche Bildebene dann
+  // sichtbar wird und wie sie ein-/ausblendet, steht im CSS (.eb[data-eb=…]).
   const scene = $("scene");
   scene.classList.toggle("auto-da", fahrzeugDa(st));
-  $("cable").setAttribute("class", "cable" + (st.laedt ? " laedt" : ""));
+  scene.classList.toggle("laedt", fahrzeugDa(st) && !!st.laedt);
 
   // PV: Leuchten/Schimmer ab der üblichen 50-W-Schwelle, Intensität nach
   // Leistung (voll ab ~6 kW von 9,23 kWp — darüber ist optisch nichts gewonnen).
   const pvW = st.p_pv_e3dc_w || 0;
   const pvAn = hysterese("pv", pvW) && !e3dcWeg(st);
   scene.classList.toggle("pv-an", pvAn);
-  scene.style.setProperty("--pv-i", pvAn ? (0.35 + 0.6 * Math.min(1, Math.abs(pvW) / 6000)).toFixed(2) : "0");
+  scene.style.setProperty("--pv-d", pvAn ? pvDeckkraft(pvW, 6000).toFixed(2) : "0");
 
   // Garagendach genauso (v0.11.0). Eigener Bezugswert: 5,64 kWp Ost/West
   // erreichen wegen der geteilten Ausrichtung real kaum über ~4 kW — mit dem
@@ -1395,9 +994,10 @@ function updateScene(st) {
   const sgW = st.p_sungrow_w || 0;
   const sgAn = hysterese("sungrow", sgW) && !(st.sungrow && st.sungrow.fehler);
   scene.classList.toggle("sg-an", sgAn);
-  scene.style.setProperty("--sg-i", sgAn ? (0.35 + 0.6 * Math.min(1, Math.abs(sgW) / 4000)).toFixed(2) : "0");
+  scene.style.setProperty("--sg-d", sgAn ? pvDeckkraft(sgW, 4000).toFixed(2) : "0");
 
-  // Wärmepumpe: Lüfter dreht, solange die Anlage läuft; im Überschuss-Boost schneller.
+  // Wärmepumpe: im Standbild ohne eigene Ebene — der Zustand steht im Chip.
+  // Die Klassen bleiben für Tests und spätere Ebenen erhalten.
   const wp = st.wp || {};
   scene.classList.toggle("wp-an", !!(wp.verbunden && wp.laeuft));
   scene.classList.toggle("wp-boost", !!((wp.warmwasser || {}).boost || (wp.heizkreis || {}).boost));
@@ -1438,91 +1038,59 @@ function updateScene(st) {
   renderSchema(st);
 }
 
-// ---------- Tiefe: Parallax-Ebenen ------------------------------------------
-// Die Ebenen im Hintergrund-SVG tragen ihre Tiefe als data-d. Zeiger- oder
-// Neigungsbewegung verschiebt sie unterschiedlich weit — nur waagerecht, damit
-// am unteren Bildrand nie eine Lücke aufreißt.
-const PARALLAX_MAX = 9;   // px in viewBox-Einheiten bei voller Auslenkung
-const lagen = [];
-let parallaxAus = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// ---------- 3D-Hausansicht: Bildebenen je Tageszeit (Spec 04, Phase 9) --------
+// Drei Bildsätze (Tag/Dämmerung/Nacht) aus assets/szene3d/. Ein Satz wird erst
+// komplett dekodiert und dann in einem Rutsch getauscht — sonst stünde für einen
+// Moment ein Tag-Grundbild unter den Nacht-Ebenen. Pfad relativ, wegen Ingress.
+const SZENE3D = "assets/szene3d/";
+const TAGESZEITEN = ["tag", "daemmerung", "nacht"];
+const bildsatz = {};      // Tageszeit → Promise: alle Ebenen dekodiert
+let aktuelleZeit = null;
 
-function parallax(anteil) {   // anteil: -1 (links) … +1 (rechts)
-  if (parallaxAus) return;
-  const dx = Math.max(-1, Math.min(1, anteil)) * PARALLAX_MAX;
-  for (const l of lagen) l.el.style.transform = `translateX(${(dx * l.d).toFixed(2)}px)`;
+function ladeBildsatz(zeit) {
+  if (!bildsatz[zeit]) {
+    const ebenen = [...document.querySelectorAll("#bg3d .eb")].map(el => el.dataset.eb);
+    bildsatz[zeit] = Promise.all(ebenen.map(eb => {
+      const img = new Image();
+      img.src = `${SZENE3D}${eb}-${zeit}.webp`;
+      return img.decode().catch(() => {});   // fehlt eine Ebene, bleibt die Szene ohne sie benutzbar
+    }));
+  }
+  return bildsatz[zeit];
 }
 
-function parallaxInit() {
-  for (const el of document.querySelectorAll(".scene .bg .lyr"))
-    lagen.push({ el, d: parseFloat(el.dataset.d) || 0 });
-  const szene = $("scene");
-  szene.addEventListener("pointermove", e => {
-    const r = szene.getBoundingClientRect();
-    parallax((e.clientX - r.left) / r.width * 2 - 1);
-  });
-  szene.addEventListener("pointerleave", () => parallax(0));
-  // Wand-Tablet/Handy: Neigung statt Zeiger. gamma = Querneigung in Grad.
-  addEventListener("deviceorientation", e => {
-    if (e.gamma != null) parallax(e.gamma / 25);
-  }, { passive: true });
+async function setzeTageszeit(zeit) {
+  if (zeit === aktuelleZeit) return;
+  aktuelleZeit = zeit;
+  await ladeBildsatz(zeit);
+  if (zeit !== aktuelleZeit) return;         // inzwischen schon wieder gewechselt
+  for (const el of document.querySelectorAll("#bg3d .eb")) el.src = `${SZENE3D}${el.dataset.eb}-${zeit}.webp`;
+  $("scene").dataset.zeit = zeit;
 }
 
-// ---------- Tageszeit: Sonnenstand, Schatten, Himmel -------------------------
-// Grobes Bahnmodell, rein lokal gerechnet (kein Cloud-Call). Blickrichtung ist
-// die Ostfassade, links im Bild liegt Norden, rechts Süden. Die Sonne wandert
-// von Nordost über Süd nach Nordwest — deshalb liegt sie morgens hinter dem
-// Betrachter (Fassade voll besonnt) und ab Mittag dahinter nicht mehr.
-const SCHATTEN_KOERPER = [
-  { x1: 40,  x2: 280, h: 12 },   // Garage
-  { x1: 468, x2: 892, h: 13 },   // Haus
-  { x1: 489, x2: 559, h: 6 },    // Wärmepumpe
-  { x1: 322, x2: 480, h: 5 },    // Terrasse
-  { x1: 918, x2: 934, h: 4 },    // Netzmast
-];
-const HIMMEL = {
-  nacht:      ["#B4C3D3", "#9FB2C4"],
-  daemmerung: ["#FBE7D2", "#F2D2C4"],
-  tag:        ["#FFFFFF", "#F1F6EF"],
-};
+// PV-Ebenen: Deckkraft wie das frühere Modul-Leuchten — 0,35 ab der 50-W-Schwelle,
+// voll ab `voll` Watt —, geteilt durch 0,95, weil die Ebenen mit dieser Stärke
+// gerendert sind (Regel steht auch in szene3d.json).
+const pvDeckkraft = (w, voll) => Math.min(1, (0.35 + 0.6 * Math.min(1, Math.abs(w) / voll)) / 0.95);
 
+// ---------- Tageszeit: Sonnenstand -------------------------------------------
+// Grobes Bahnmodell, rein lokal gerechnet (kein Cloud-Call). Es wählt nur noch
+// den Bildsatz; Licht und Schatten stecken fertig in den gerenderten Ebenen.
 function sonnenstand(jetzt) {
   const h = jetzt.getHours() + jetzt.getMinutes() / 60;
   // Jahresmittel für Süddeutschland — für die Stimmung genau genug
   const auf = 6.3, unter = 20.3;
   const t = (h - auf) / (unter - auf);
-  if (t <= 0 || t >= 1) return { phase: "nacht", hoehe: 0, bildX: 0, ost: 0 };
+  if (t <= 0 || t >= 1) return { phase: "nacht", hoehe: 0 };
   const hoehe = Math.sin(Math.PI * t);              // 0 → 1 → 0
-  const az = (60 + 240 * t) * Math.PI / 180;        // Nordost → Süd → Nordwest
-  return {
-    phase: hoehe < 0.25 ? "daemmerung" : "tag",
-    hoehe,
-    bildX: -Math.cos(az),                           // −1 = links (Nord), +1 = rechts (Süd)
-    ost: Math.max(0, Math.sin(az)),                 // 1 = Sonne im Rücken, Ostfassade voll besonnt
-  };
+  return { phase: hoehe < 0.25 ? "daemmerung" : "tag", hoehe };
 }
 
 function updateLicht(jetzt) {
-  const s = sonnenstand(jetzt);
-  const szene = $("scene");
-  // Schattenrichtung ist der Sonne entgegengesetzt, die Länge wächst bei tiefem Stand
-  const dx = s.phase === "nacht" ? 0
-    : Math.max(-40, Math.min(40, -s.bildX * 13 / Math.max(s.hoehe, 0.22)));
-  $("schatten").innerHTML = "";
-  if (s.phase !== "nacht") {
-    for (const k of SCHATTEN_KOERPER) {
-      sEl("path", { d: `M${k.x1},470 L${k.x2},470 L${k.x2 + dx},${470 + k.h} L${k.x1 + dx},${470 + k.h} Z` },
-        $("schatten"));
-    }
-  }
-  $("schatten").setAttribute("opacity", (0.06 + 0.16 * s.hoehe).toFixed(3));
-  szene.style.setProperty("--fassade-licht", (s.ost * s.hoehe * 0.55).toFixed(3));
-  const [o, u] = HIMMEL[s.phase];
-  $("sky").children[0].setAttribute("stop-color", o);
-  $("sky").children[1].setAttribute("stop-color", u);
-  // Nachtschleier: kühlt die ganze Szene ab, je tiefer die Sonne steht
-  $("nachtschleier").setAttribute("opacity", (0.14 * (1 - s.hoehe)).toFixed(3));
+  setzeTageszeit(sonnenstand(jetzt).phase);
+  // Die anderen Sätze im Leerlauf nachladen, damit spätere Wechsel sofort sitzen
+  (window.requestIdleCallback || setTimeout)(() => TAGESZEITEN.forEach(ladeBildsatz));
 }
-
 // ---------- Wärmepumpe (Issue #1) -------------------------------------------
 // Zwei Absätze: Warmwasser und Heizkreis, jeweils mit Temperatur. Werte kommen
 // aus status.wp (backend/leo_ems/planner/heatpump.py).
@@ -2715,7 +2283,6 @@ $("b-conn").onclick = () => { if (tokenAbgelehnt || !token) { tokenAbgelehnt = f
 
 (async () => {
   buildScenes();
-  parallaxInit();
   updateLicht(new Date());
   try { const h = await api("api/v1/health"); $("f-ver").textContent = "Leo-EMS v" + h.version; } catch {}
   await poll();
