@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hausansicht 3D</title>
+<!-- Design-Exploration Spec 04 (Energy-Flow-Redesign): echtes 3D-Modell von Haus +
+     Garage nach docs/referenz/HausAnsichten.pdf und den Maßen der 2D-Szene v0.6
+     (40 px/m: Garage 6 m, 5 m Abstand, Haus 10 m Traufseite).
+     Mockup — lädt three.js vom CDN. Fürs Add-on (LAN-only, EF-022) müsste three.js
+     lokal gebündelt oder die Szene als WebP je Zustand vorgerendert werden. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --wald: #14532D; --forest: #0C1F15; --lime: #A3E635; --gelb: #FDE047;
+    --off: #FAFAF5; --text: #0A0F0C; --grau: #6B7280;
+    --panel: rgba(250, 250, 245, .92); --panel-text: #0A0F0C; --panel-rand: #D7DDD2;
+    --bg: #EEF3EA;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --panel: rgba(12, 31, 21, .9); --panel-text: #FAFAF5; --panel-rand: #25402F; --bg: #0C1F15;
+    }
+  }
+  :root[data-theme="dark"] {
+    --panel: rgba(12, 31, 21, .9); --panel-text: #FAFAF5; --panel-rand: #25402F; --bg: #0C1F15;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--panel-text);
+    font: 14px/1.4 Inter, system-ui, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  .kopf { position: fixed; left: 16px; top: 16px; max-width: calc(100% - 32px);
+    background: var(--panel); border: 1px solid var(--panel-rand); border-radius: 2px;
+    padding: 10px 14px; backdrop-filter: blur(6px); }
+  .kopf h1 { margin: 0; font: 700 16px/1.2 "Space Grotesk", sans-serif; letter-spacing: .01em; }
+  .kopf h1 span { display: inline-block; width: 8px; height: 8px; background: var(--lime);
+    margin-right: 8px; vertical-align: 2px; }
+  .kopf p { margin: 2px 0 0; color: var(--grau); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font: 400 12px/1 "Space Mono", monospace; padding: 5px 7px; border-radius: 2px;
+    border: 1px solid var(--panel-rand); white-space: nowrap; }
+  .chip.an { background: var(--wald); color: var(--off); border-color: var(--wald); }
+  .chip.an::before { content: ""; display: inline-block; width: 6px; height: 6px;
+    background: var(--lime); margin-right: 6px; vertical-align: 1px; }
+
+  .steuer { position: fixed; right: 16px; top: 16px; width: 280px;
+    background: var(--panel); border: 1px solid var(--panel-rand); border-radius: 2px;
+    padding: 12px 14px 14px; backdrop-filter: blur(6px); max-height: calc(100% - 32px); overflow: auto; }
+  .steuer h2 { margin: 0 0 8px; font: 500 11px/1 "Space Mono", monospace; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--grau); }
+  .steuer section + section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--panel-rand); }
+  .zeile { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin: 8px 0; }
+  .zeile label { font-weight: 500; }
+  .zeile output { font: 700 13px/1 "Space Mono", monospace; }
+  .zeile input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--wald); }
+  .schalter { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; cursor: pointer; }
+  .schalter input { appearance: none; width: 38px; height: 20px; border-radius: 2px; margin: 0;
+    background: #C9D1C5; position: relative; cursor: pointer; transition: background .2s; }
+  .schalter input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px;
+    background: #fff; border-radius: 1px; transition: transform .2s; }
+  .schalter input:checked { background: var(--wald); }
+  .schalter input:checked::after { transform: translateX(18px); background: var(--lime); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .seg button, .knopf { font: 500 12px/1 Inter, sans-serif; padding: 8px 6px; border-radius: 2px;
+    border: 1px solid var(--panel-rand); background: transparent; color: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--wald); color: var(--off); border-color: var(--wald); }
+  .knopf.primaer { background: var(--lime); color: var(--wald); border-color: var(--lime); font-weight: 600; }
+  .knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .presets { display: grid; gap: 4px; }
+  .presets button { text-align: left; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  .zu { display: none; }
+
+  @media (max-width: 720px) {
+    .kopf { right: 16px; }
+    .kopf p { display: none; }
+    .steuer { top: auto; bottom: 16px; left: 16px; right: 16px; width: auto; max-height: 46%; }
+    .steuer.eingeklappt section { display: none; }
+    .zu { display: block; width: 100%; margin-bottom: 4px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<header class="kopf">
+  <h1><span></span>Hausansicht 3D</h1>
+  <p>Leo-EMS · Entwurf Energy-Flow-Szene · Haus nach Bauplan</p>
+  <div class="chips" id="chips"></div>
+</header>
+
+<aside class="steuer" id="steuer">
+  <button class="knopf zu" id="zu" type="button" aria-expanded="true">Steuerung ein-/ausklappen</button>
+  <section>
+    <h2>Zustand</h2>
+    <div class="zeile"><label for="pvHaus">PV Haus (E3DC)</label><output id="o-pvHaus"></output>
+      <input type="range" id="pvHaus" min="0" max="9.2" step="0.1" value="4.8"></div>
+    <div class="zeile"><label for="pvGarage">PV Garage (Sungrow)</label><output id="o-pvGarage"></output>
+      <input type="range" id="pvGarage" min="0" max="5.6" step="0.1" value="3.1"></div>
+    <label class="schalter">Enyaq angesteckt <input type="checkbox" id="enyaq" checked></label>
+    <div class="zeile"><label for="laden">Ladeleistung</label><output id="o-laden"></output>
+      <input type="range" id="laden" min="0" max="11" step="0.1" value="3.7"></div>
+    <label class="schalter">Wärmepumpe läuft <input type="checkbox" id="wp"></label>
+  </section>
+  <section>
+    <h2>Tageszeit</h2>
+    <div class="seg" id="zeit">
+      <button type="button" data-zeit="tag" aria-pressed="true">Tag</button>
+      <button type="button" data-zeit="daemmerung" aria-pressed="false">Dämmerung</button>
+      <button type="button" data-zeit="nacht" aria-pressed="false">Nacht</button>
+    </div>
+  </section>
+  <section>
+    <h2>Szenarien</h2>
+    <div class="presets">
+      <button class="knopf" type="button" data-preset="mittag">Sonniger Mittag · PV lädt Enyaq</button>
+      <button class="knopf" type="button" data-preset="abend">Abend · Auto hängt, PV aus</button>
+      <button class="knopf" type="button" data-preset="nacht">Nacht · alles ruhig</button>
+    </div>
+  </section>
+  <section>
+    <h2>Ansicht</h2>
+    <label class="schalter">Kamera frei drehen <input type="checkbox" id="frei"></label>
+    <div class="knoepfe">
+      <button class="knopf" type="button" id="reset">App-Ansicht</button>
+      <button class="knopf primaer" type="button" id="png">Als PNG</button>
+    </div>
+  </section>
+</aside>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { baueEnyaq, FARBEN } from "./enyaq.js";
+
+// ---------------------------------------------------------------------------
+// Koordinaten (Meter): x = im Bild von links (Garage) nach rechts (Haus),
+// y = oben, z = zum Betrachter. Ostfassade des Hauses liegt auf z = 0,
+// Haus x 0..10 (Traufseite), Tiefe 8 m; Garage x -11..-5 (6 m), 5 m Abstand.
+// ---------------------------------------------------------------------------
+const WEICH = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const LIME = new THREE.Color("#A3E635");
+
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 400);
+// App-Ansicht (Leo, 2026-09-28): fester Blick von vorn links, leicht erhöht — Garage mit
+// Enyaq im Vordergrund, dahinter Nordgiebel und Ostfassade. Fest ist nur die Blickrichtung;
+// Abstand und Bildmitte rechnet appAnsicht() für jedes Seitenverhältnis neu aus.
+const APP = { ziel: new THREE.Vector3(.2, 2.4, -3) };
+APP.richtung = new THREE.Vector3(-31.355, 13.889, 33.493).sub(APP.ziel).normalize();
+// Punkte, die ins Bild müssen: Grundstücksplatte + höchste Stellen (First, Netzmast, Bäume)
+const HUELLE = [];
+for (const x of [-15.5, 14.5]) for (const z of [-12, 8]) for (const y of [-.6, 0]) HUELLE.push(new THREE.Vector3(x, y, z));
+HUELLE.push(new THREE.Vector3(0, 8.6, -4), new THREE.Vector3(10, 8.6, -4), new THREE.Vector3(12.4, 7.4, -1.2),
+  new THREE.Vector3(-2.2, 5.6, -9.4), new THREE.Vector3(13, 4.8, -8.5), new THREE.Vector3(-11, 4, -6));
+// Hochformat (Handy): nur die Gebäude einpassen, die Platte darf angeschnitten werden —
+// sonst wird das Haus auf 390 px Breite briefmarkenklein
+const KERN = [];
+for (const x of [-11.3, 12.6]) for (const z of [-8.6, .8]) KERN.push(new THREE.Vector3(x, 0, z));
+KERN.push(new THREE.Vector3(0, 8.6, -4), new THREE.Vector3(10, 8.6, -4), new THREE.Vector3(12.4, 7.4, -1.2), new THREE.Vector3(-11, 3.5, 0));
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enabled = false;     // App: statisches Bild. Frei drehen nur über den Schalter „Kamera frei“.
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.minDistance = 10;
+controls.maxDistance = 400;
+
+// ---------- Materialien --------------------------------------------------
+const mat = (farbe, opt = {}) => new THREE.MeshStandardMaterial({ color: farbe, roughness: .85, metalness: 0, ...opt });
+const M = {
+  putz: mat("#F4F3EE", { roughness: .92 }),
+  sockel: mat("#8D938F"),
+  rahmen: mat("#2F3437", { roughness: .5, metalness: .3 }),
+  bank: mat("#C9CCC6"),
+  garage: mat("#EFEEE9", { roughness: .92 }),
+  tor: mat("#D9DCD7", { roughness: .6, metalness: .15 }),
+  torFuge: mat("#A9B0A8"),
+  innen: mat("#8E948F", { roughness: .95 }),
+  boden: mat("#B9BDB6", { roughness: .95 }),
+  dachrand: mat("#3A3F42", { roughness: .6, metalness: .2 }),
+  rasen: mat("#A8BE8F", { roughness: 1 }),
+  pflaster: mat("#D6D3CB", { roughness: .95 }),
+  kies: mat("#CFCCC4", { roughness: 1 }),
+  holz: mat("#CDBF9F", { roughness: .8 }),
+  sockelPlatte: mat("#14532D", { roughness: .7 }),
+  mast: mat("#7B6A55", { roughness: .9 }),
+  blatt: mat("#9DB88A", { roughness: .9, flatShading: true }),
+  blatt2: mat("#86A676", { roughness: .9, flatShading: true }),
+  bluete: mat("#B7A6D9", { roughness: .8, flatShading: true }),
+  stamm: mat("#8A7355"),
+  wp: mat("#F5F6F2", { roughness: .45, metalness: .1 }),
+  wpDunkel: mat("#3A3F42", { roughness: .5 }),
+  wallbox: mat("#1E2326", { roughness: .3, metalness: .2 }),
+  schwarz: mat("#15181A", { roughness: .5 }),
+  felge: mat("#B9BEC2", { roughness: .3, metalness: .8 }),
+  kabel: mat("#1E2326", { roughness: .5, emissive: LIME, emissiveIntensity: 0 }),
+  glasTag: new THREE.MeshPhysicalMaterial({ color: "#24333C", roughness: .06, metalness: .1, envMapIntensity: 1.4 }),
+};
+// beleuchtete Fenster (Dämmerung/Nacht): gleicher Glaston, dazu warmes Eigenlicht
+M.glasLicht = M.glasTag.clone();
+M.glasLicht.emissive = new THREE.Color("#FFC98A");
+M.glasLicht.emissiveIntensity = 0;
+M.terrGlas = new THREE.MeshPhysicalMaterial({ color: "#DDE9F0", roughness: .05, transmission: .6,
+  transparent: true, opacity: .45, depthWrite: false });
+M.ledPanel = new THREE.MeshStandardMaterial({ color: "#dfe3e0", emissive: "#fff4e0", emissiveIntensity: 0 });
+M.led = new THREE.MeshStandardMaterial({ color: "#2a3a20", emissive: LIME, emissiveIntensity: .2 });
+M.lampe = new THREE.MeshStandardMaterial({ color: "#e8e6df", emissive: "#FFD39A", emissiveIntensity: 0 });
+
+// Dachziegel-Reihen als Canvas-Textur (wiederholt)
+function canvasTex(w, h, zeichne, rx = 1, ry = 1) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  zeichne(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const ziegel = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = "#43494D"; g.fillRect(0, 0, w, h);
+  const v = g.createLinearGradient(0, 0, 0, h);
+  v.addColorStop(0, "rgba(255,255,255,.07)"); v.addColorStop(.8, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.35)");
+  g.fillStyle = v; g.fillRect(0, 0, w, h);
+  g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(31, 0, 2, h);
+});
+M.dach = mat("#ffffff", { map: ziegel, roughness: .7 });
+
+// Solarmodul: Zellraster. Die gleiche Struktur dient als Leuchtkarte, damit das
+// Glühen die Zellen nachzeichnet statt eine flache grüne Kachel zu sein.
+function modulTex(hell) {
+  return canvasTex(256, 164, (g, w, h) => {
+    g.fillStyle = hell ? "#000" : "#10181D"; g.fillRect(0, 0, w, h);
+    const nx = 12, ny = 6, rand = 6, spalt = 2.2;
+    const zw = (w - 2 * rand) / nx, zh = (h - 2 * rand) / ny;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      g.fillStyle = hell ? "#fff" : (j % 2 ? "#18242C" : "#1A2730");
+      g.fillRect(rand + i * zw + spalt / 2, rand + j * zh + spalt / 2, zw - spalt, zh - spalt);
+    }
+    if (!hell) { g.strokeStyle = "#060809"; g.lineWidth = 5; g.strokeRect(2.5, 2.5, w - 5, h - 5); }
+  });
+}
+const MODUL_KARTE = modulTex(false), MODUL_LEUCHT = modulTex(true);
+function modulMat() {
+  return new THREE.MeshStandardMaterial({ map: MODUL_KARTE, emissiveMap: MODUL_LEUCHT, emissive: LIME,
+    emissiveIntensity: 0, roughness: .22, metalness: .3, envMapIntensity: 1.2 });
+}
+
+// weicher Leuchtsaum (additiv) über einem Modulfeld
+const SAUM_TEX = canvasTex(128, 128, (g, w, h) => {
+  const r = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(.55, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+});
+SAUM_TEX.wrapS = SAUM_TEX.wrapT = THREE.ClampToEdgeWrapping;
+function saumMat() {
+  return new THREE.MeshBasicMaterial({ map: SAUM_TEX, color: LIME, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+}
+
+// ---------- Helfer ------------------------------------------------------------
+function box(w, h, d, m, x, y, z, parent = scene, schatten = true) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  b.position.set(x, y, z);
+  b.castShadow = schatten; b.receiveShadow = true;
+  parent.add(b); return b;
+}
+// Fenster auf einer Fassade: u = waagerechte Position ab Fassadenanfang, v = Höhe.
+// fass = { o: Ursprung, u: Richtung entlang der Wand, n: Normale nach außen }
+const fensterGlas = [];
+function fenster(fass, u0, u1, v0, v1, { sprosse = false, tuer = false, lueftung = false } = {}) {
+  const w = u1 - u0, h = v1 - v0, mitte = (u0 + u1) / 2;
+  const g = new THREE.Group();
+  const pos = fass.o.clone().addScaledVector(fass.u, mitte).add(new THREE.Vector3(0, (v0 + v1) / 2, 0));
+  g.position.copy(pos);
+  g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fass.n);
+  scene.add(g);
+  if (lueftung) { box(w, h, .04, M.bank, 0, 0, .02, g, false); return; }
+  // Laibung (dunkler Rücksprung), Rahmen, Glas
+  box(w + .08, h + .08, .02, M.schwarz, 0, 0, .005, g, false);
+  const f = .065;
+  box(w, f, .09, M.rahmen, 0, h / 2 - f / 2, .05, g); box(w, f, .09, M.rahmen, 0, -h / 2 + f / 2, .05, g);
+  box(f, h, .09, M.rahmen, -w / 2 + f / 2, 0, .05, g); box(f, h, .09, M.rahmen, w / 2 - f / 2, 0, .05, g);
+  if (tuer) {
+    box(w - 2 * f, h - f, .06, M.rahmen, 0, -f / 2, .04, g);
+    box(.04, h * .55, .06, M.felge, w * .22, 0, .1, g);                // Stangengriff Edelstahl
+    box(w + .5, .06, .12, M.bank, 0, -h / 2 - .03, .1, g);            // Stufe
+    return;
+  }
+  const glas = new THREE.Mesh(new THREE.PlaneGeometry(w - 2 * f, h - 2 * f), M.glasTag);
+  glas.position.z = .03; g.add(glas); fensterGlas.push(glas);
+  if (sprosse) box(f, h, .08, M.rahmen, 0, 0, .05, g);
+  if (v0 > .3) box(w + .1, .04, .14, M.bank, 0, -h / 2 - .02, .07, g);  // Fensterbank
+}
+
+// ---------- Grundstück: schwebende Platte im Branding -------------------------
+{
+  const s = new THREE.Shape(), W = 30, D = 20, r = 1.2, x0 = -15.5, z0 = -12;
+  s.moveTo(x0 + r, z0); s.lineTo(x0 + W - r, z0); s.quadraticCurveTo(x0 + W, z0, x0 + W, z0 + r);
+  s.lineTo(x0 + W, z0 + D - r); s.quadraticCurveTo(x0 + W, z0 + D, x0 + W - r, z0 + D);
+  s.lineTo(x0 + r, z0 + D); s.quadraticCurveTo(x0, z0 + D, x0, z0 + D - r);
+  s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0);
+  const geo = new THREE.ExtrudeGeometry(s, { depth: .6, bevelEnabled: false, curveSegments: 12 });
+  geo.rotateX(Math.PI / 2);                   // Shape-y → Welt-z, Extrusion nach unten
+  const platte = new THREE.Mesh(geo, [M.rasen, M.sockelPlatte]);
+  platte.receiveShadow = true; scene.add(platte);
+  // Lime-Akzentlinie an der Oberkante
+  const linie = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
+    s.getPoints(12).map(p => new THREE.Vector3(p.x, .005, p.y))),
+    new THREE.LineBasicMaterial({ color: LIME }));
+  scene.add(linie);
+}
+// Einfahrt vor der Garage, Weg zur Haustür, Kiesstreifen ums Haus, Terrasse
+box(6.6, .04, 8, M.pflaster, -8, .02, 4, scene, false);
+box(1.6, .04, 7.7, M.pflaster, 7.15, .02, 4.15, scene, false);
+box(10.8, .03, 8.8, M.kies, 5, .015, -4, scene, false);
+box(4, .12, 3.9, M.holz, -2, .06, -2.65, scene, false);
+
+// ---------- Haus ---------------------------------------------------------------
+const HAUS = { x0: 0, x1: 10, z0: -8, z1: 0, wand: 6.2, first: 2.1 };
+{
+  const { wand, first } = HAUS;
+  box(10, wand, 8, M.putz, 5, wand / 2, -4);
+  box(10.04, .35, 8.04, M.sockel, 5, .175, -4);
+  // Giebeldreieck als Prisma über die ganze Länge
+  const tri = new THREE.Shape();
+  tri.moveTo(-4, 0); tri.lineTo(4, 0); tri.lineTo(0, first); tri.closePath();
+  const pg = new THREE.ExtrudeGeometry(tri, { depth: 10, bevelEnabled: false });
+  const prisma = new THREE.Mesh(pg, M.putz);
+  prisma.rotation.y = Math.PI / 2;            // Shape-x → Welt -z, Extrusion → Welt +x
+  prisma.position.set(0, wand, -4);
+  prisma.castShadow = prisma.receiveShadow = true; scene.add(prisma);
+
+  // Dachflächen mit Überstand (Traufe 0,45 m, Ortgang 0,35 m)
+  const a = Math.atan(first / 4), ueb = .45, t = .24, lx = 10.7;
+  const halb = 4 + ueb, L = halb / Math.cos(a);
+  for (const seite of [1, -1]) {
+    const flaeche = box(lx, t, L, [M.dachrand, M.dachrand, M.dach, M.dachrand, M.dachrand, M.dachrand], 0, 0, 0);
+    flaeche.material[2] = M.dach.clone(); flaeche.material[2].map = ziegel.clone();
+    flaeche.material[2].map.repeat.set(lx / .3, L / .34); flaeche.material[2].map.needsUpdate = true;
+    const zM = -4 + seite * halb / 2, yM = wand + first - (halb / 2) * Math.tan(a);
+    const n = new THREE.Vector3(0, Math.cos(a), seite * Math.sin(a));
+    flaeche.position.set(5, yM, zM).addScaledVector(n, t / 2 + .02);
+    flaeche.rotation.x = seite * a;
+  }
+  box(10.7, .14, .3, M.dachrand, 5, wand + first + .2, -4);              // First
+  // Dachrinnen + Fallrohre
+  for (const z of [.5, -8.5]) {
+    const rinne = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 10.7, 12), M.dachrand);
+    rinne.rotation.z = Math.PI / 2; rinne.position.set(5, wand - .22, z); rinne.castShadow = true; scene.add(rinne);
+  }
+  for (const [x, z] of [[-.12, .35], [10.12, .35], [-.12, -8.35], [10.12, -8.35]]) {
+    const rohr = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, wand - .2, 10), M.dachrand);
+    rohr.position.set(x, (wand - .2) / 2, z); rohr.castShadow = true; scene.add(rohr);
+  }
+
+  // Fenster nach Bauplan — Ostansicht (Maße aus der 2D-Szene, 40 px/m)
+  const ost = { o: new THREE.Vector3(0, 0, .001), u: new THREE.Vector3(1, 0, 0), n: new THREE.Vector3(0, 0, 1) };
+  fenster(ost, 1.7, 2.0, 5.2, 5.5, { lueftung: true });
+  fenster(ost, 2.15, 3.3, 4.2, 5.6, { sprosse: true });
+  fenster(ost, 4.1, 4.725, 4.2, 5.6);
+  fenster(ost, 7.0, 7.6, 4.2, 5.6);
+  fenster(ost, 4.075, 4.675, .2, 2.55);
+  fenster(ost, 6.225, 6.65, .2, 2.55);
+  fenster(ost, 6.7, 7.6, .12, 2.55, { tuer: true });
+  fenster(ost, 8.75, 9.0, 2.15, 2.4, { lueftung: true });
+  // Westansicht (vom Garten aus gesehen läuft u von Süd nach Nord)
+  const west = { o: new THREE.Vector3(10, 0, -8.001), u: new THREE.Vector3(-1, 0, 0), n: new THREE.Vector3(0, 0, -1) };
+  fenster(west, 1.8, 3.2, 4.1, 5.5, { sprosse: true });
+  fenster(west, 6.8, 8.2, 4.1, 5.5, { sprosse: true });
+  fenster(west, 1.8, 3.2, 1.0, 2.4, { sprosse: true });
+  fenster(west, 4.2, 6.2, .1, 2.6, { sprosse: true });
+  fenster(west, 6.8, 8.2, 1.0, 2.4, { sprosse: true });
+  // Südgiebel
+  const sued = { o: new THREE.Vector3(10.001, 0, 0), u: new THREE.Vector3(0, 0, -1), n: new THREE.Vector3(1, 0, 0) };
+  fenster(sued, 2.0, 3.0, 4.2, 5.5, { sprosse: true });
+  fenster(sued, 5.0, 6.0, 4.2, 5.5, { sprosse: true });
+  fenster(sued, 1.7, 3.3, .1, 2.5, { sprosse: true });
+  fenster(sued, 4.7, 6.3, .1, 2.5, { sprosse: true });
+  fenster(sued, 3.6, 4.4, 6.6, 7.4);
+  // Nordgiebel (zur Garage/Terrasse)
+  const nord = { o: new THREE.Vector3(-.001, 0, -8), u: new THREE.Vector3(0, 0, 1), n: new THREE.Vector3(-1, 0, 0) };
+  fenster(nord, 2.0, 3.0, 4.2, 5.4, { sprosse: true });
+  fenster(nord, 5.0, 6.0, 4.2, 5.4, { sprosse: true });
+  fenster(nord, 2.4, 3.6, .1, 2.5, { sprosse: true });
+  fenster(nord, 5.4, 5.9, 1.5, 2.0);
+}
+
+// ---------- PV-Feld Haus: 2 × 5 Module auf der Ost-Dachfläche -------------------
+const MOD = { l: 1.762, b: 1.134 };  // Trina Vertex S+ 470 Wp, quer verlegt
+function modulFeld({ zeilen, spalten, mitte, kipp, dreh = 0, gruppe }) {
+  const g = new THREE.Group(); g.position.copy(mitte); g.rotation.set(kipp, dreh, 0, "YXZ"); gruppe.add(g);
+  const module = [];
+  const geo = new THREE.BoxGeometry(MOD.l, .04, MOD.b);
+  for (let i = 0; i < spalten; i++) for (let j = 0; j < zeilen; j++) {
+    const m = new THREE.Mesh(geo, [M.schwarz, M.schwarz, modulMat(), M.schwarz, M.schwarz, M.schwarz]);
+    m.position.set((i - (spalten - 1) / 2) * (MOD.l + .03), 0, (j - (zeilen - 1) / 2) * (MOD.b + .03));
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m); module.push(m);
+  }
+  const saum = new THREE.Mesh(new THREE.PlaneGeometry(spalten * MOD.l + 1.4, zeilen * MOD.b + 1.2), saumMat());
+  saum.rotation.x = -Math.PI / 2; saum.position.y = .06; g.add(saum);
+  return { module, saum, gruppe: g };
+}
+const pvHaus = (() => {
+  const a = Math.atan(HAUS.first / 4);
+  const s = 2.35;                               // Abstand der Feldmitte von der Traufe entlang des Hangs
+  const traufe = new THREE.Vector3(5, HAUS.wand, 0);
+  const hang = new THREE.Vector3(0, Math.sin(a), -Math.cos(a));
+  const n = new THREE.Vector3(0, Math.cos(a), Math.sin(a));
+  const mitte = traufe.addScaledVector(hang, s).addScaledVector(n, .36);
+  return modulFeld({ zeilen: 2, spalten: 5, mitte, kipp: a, gruppe: scene });
+})();
+
+// ---------- Garage (freistehend, Flachdach, 2 Sektionaltore) --------------------
+const GAR = { x0: -11, x1: -5, z0: -6, z1: 0, h: 3.0 };
+const tor = {};
+{
+  const { x0, x1, z0, h } = GAR, d = .24;
+  box(6, h, d, M.garage, -8, h / 2, z0 + d / 2);                    // Rückwand
+  box(d, h, 6, M.garage, x0 + d / 2, h / 2, -3);                    // Nordwand
+  box(d, h, 6, M.garage, x1 - d / 2, h / 2, -3);                    // Südwand
+  box(.55, h, d, M.garage, x0 + .275, h / 2, -d / 2);               // Pfeiler links
+  box(.2, h, d, M.garage, -8, h / 2, -d / 2);                       // Mittelpfeiler
+  box(.55, h, d, M.garage, x1 - .275, h / 2, -d / 2);               // Pfeiler rechts
+  box(6, .4, d, M.garage, -8, 2.8, -d / 2);                         // Sturz
+  box(5.52, .04, 5.52, M.boden, -8, .02, -3, scene, false);
+  // Innenwände etwas dunkler, damit das offene Tor Tiefe hat
+  box(.02, h - .1, 5.5, M.innen, x0 + d + .01, h / 2, -3, scene, false);
+  box(5.5, h - .1, .02, M.innen, -8, h / 2, z0 + d + .01, scene, false);
+  // Dach + Attika
+  box(6.1, .22, 6.1, M.dachrand, -8, h + .11, -3);
+  for (const [w, dd, x, z] of [[6.1, .12, -8, .0], [6.1, .12, -8, -6.0], [.12, 6.1, x0 - .05, -3], [.12, 6.1, x1 + .05, -3]])
+    box(w, .2, dd, M.dachrand, x, h + .3, z);
+  // Deckenlicht innen
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.2, .6), M.ledPanel);
+  panel.rotation.x = Math.PI / 2; panel.position.set(-9.3, h - .02, -3); scene.add(panel);
+  // Spot nach unten statt Punktlicht: ohne Schatten schiene ein Punktlicht durchs Dach
+  // auf die Garagen-PV (und landete so in der falschen Standbild-Ebene)
+  tor.licht = new THREE.SpotLight("#FFE9C8", 0, 9, 1.25, .7, 1.6);
+  tor.licht.position.set(-9.3, 2.85, -2.8); tor.licht.target.position.set(-9.3, 0, -1.4);
+  scene.add(tor.licht, tor.licht.target);
+
+  // Torblätter (4 Paneele, Griff). Links: Drehpunkt an der Oberkante — es klappt
+  // beim Öffnen unter die Decke wie ein Sektionaltor in der Endlage.
+  function torBlatt(parent, yOff) {
+    box(2.35, 2.6, .05, M.tor, 0, yOff, 0, parent);
+    for (const v of [.65, 1.3, 1.95]) box(2.35, .025, .06, M.torFuge, 0, yOff - 1.3 + v, 0, parent, false);
+    box(.35, .06, .06, M.felge, 0, yOff - 1.3 + .35, .04, parent, false);
+  }
+  tor.pivot = new THREE.Group(); tor.pivot.position.set(-9.275, 2.6, -.14); scene.add(tor.pivot);
+  torBlatt(tor.pivot, -1.3);
+  const rechts = new THREE.Group(); rechts.position.set(-6.725, 0, -.14); scene.add(rechts);
+  torBlatt(rechts, 1.3);
+
+  // go-e Wallbox Gemini an der Nordwand innen
+  const wb = new THREE.Mesh(new RoundedBoxGeometry(.14, .34, .24, 3, .03), M.wallbox);
+  wb.position.set(x0 + d + .09, 1.25, -4.3); wb.castShadow = true; scene.add(wb);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.06, .012, 8, 32), M.led);
+  ring.rotation.y = Math.PI / 2; ring.position.set(x0 + d + .165, 1.3, -4.3); scene.add(ring);
+  tor.wallboxPos = new THREE.Vector3(x0 + d + .17, 1.12, -4.3);
+}
+
+// ---------- PV Garagendach: Ost/West 15°, 2 Zeltreihen × 3 × 2 = 12 Module --------
+const pvGarage = (() => {
+  const felder = [], k = THREE.MathUtils.degToRad(15), g = new THREE.Group(); scene.add(g);
+  const dachY = GAR.h + .3;
+  const tiefe = MOD.b * Math.cos(k);
+  for (const reihe of [-1.55, -4.45]) {
+    for (const seite of [1, -1]) {                                // +1 = Ostflanke, -1 = Westflanke
+      const z = reihe + seite * tiefe / 2;
+      const y = dachY + .18 + (MOD.b / 2) * Math.sin(k);
+      felder.push(modulFeld({ zeilen: 1, spalten: 3, mitte: new THREE.Vector3(-8, y, z), kipp: seite * k, gruppe: g }));
+    }
+    // Aufständerung: First- und Fußschienen
+    box(5.5, .05, .05, M.felge, -8, dachY + .18 + MOD.b * Math.sin(k), reihe, g);
+    for (const s of [1, -1]) box(5.5, .05, .05, M.felge, -8, dachY + .1, reihe + s * tiefe, g);
+  }
+  return { module: felder.flatMap(f => f.module), saeume: felder.map(f => f.saum) };
+})();
+
+// ---------- Terrassenüberdachung + Blauregen -------------------------------------
+{
+  const g = new THREE.Group(); scene.add(g);
+  const glas = new THREE.Mesh(new THREE.BoxGeometry(4, .03, 3.9), M.terrGlas);
+  glas.position.set(-2, 3.05, -2.65); glas.rotation.z = -.07; g.add(glas);
+  box(4.1, .12, .1, M.rahmen, -2, 3.0, -.7, g); box(4.1, .12, .1, M.rahmen, -2, 3.0, -4.6, g);
+  box(.12, .16, 4.0, M.rahmen, -3.95, 2.9, -2.65, g);
+  for (const z of [-.75, -4.55]) box(.1, 2.9, .1, M.rahmen, -3.85, 1.45, z, g);
+  // Blauregen am vorderen Pfosten
+  const rnd = mulberry(7);
+  for (let i = 0; i < 14; i++) {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(.18 + rnd() * .16, 0), i % 3 ? M.blatt : M.blatt2);
+    b.position.set(-3.9 + (rnd() - .5) * 1.4, 2.95 + rnd() * .35, -.75 - rnd() * 1.6); b.castShadow = true; g.add(b);
+  }
+  for (let i = 0; i < 9; i++) {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(.07, .38, 6), M.bluete);
+    c.rotation.x = Math.PI; c.position.set(-3.9 + (rnd() - .5) * 1.3, 2.7, -.8 - rnd() * 1.5); g.add(c);
+  }
+  const ranke = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-3.75, 0, -.66), new THREE.Vector3(-3.72, .9, -.6), new THREE.Vector3(-3.8, 1.8, -.63),
+    new THREE.Vector3(-3.74, 2.8, -.62)]), 20, .035, 6), M.stamm);
+  g.add(ranke);
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- Wärmepumpe (Vaillant aroTHERM plus) an der Ostfassade ---------------
+const wp = {};
+{
+  const g = new THREE.Group(); g.position.set(1.1, 0, .55); scene.add(g);
+  box(1.3, .1, .5, M.bank, 0, .05, 0, g);
+  for (const x of [-.4, .4]) box(.14, .12, .4, M.sockel, x, .16, 0, g);
+  const korpus = new THREE.Mesh(new RoundedBoxGeometry(1.1, .95, .45, 3, .035), M.wp);
+  korpus.position.y = .7; korpus.castShadow = true; g.add(korpus);
+  box(1.14, .06, .49, M.bank, 0, 1.18, 0, g);
+  box(.3, .85, .01, M.bank, .37, .7, .228, g, false);                 // Technikblende
+  const oeffnung = new THREE.Mesh(new THREE.CircleGeometry(.3, 40), M.wpDunkel);
+  oeffnung.position.set(-.16, .7, .226); g.add(oeffnung);
+  wp.rad = new THREE.Group(); wp.rad.position.set(-.16, .7, .235); g.add(wp.rad);
+  for (let i = 0; i < 5; i++) {
+    const blatt = new THREE.Mesh(new THREE.BoxGeometry(.1, .25, .01), M.bank);
+    blatt.position.set(0, .13, 0); const p = new THREE.Group(); p.rotation.z = i * Math.PI * 2 / 5;
+    blatt.rotation.y = .5; p.add(blatt); wp.rad.add(p);
+  }
+  for (const r of [.1, .19, .28]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, .006, 6, 48), M.bank);
+    ring.position.set(-.16, .7, .245); g.add(ring);
+  }
+}
+
+// ---------- Netzanschluss (Mast rechts), Bepflanzung, Gartenleuchten -----------
+{
+  const g = new THREE.Group(); g.position.set(12.4, 0, -1.2); scene.add(g);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(.1, .14, 7.4, 10), M.mast);
+  mast.position.y = 3.7; mast.castShadow = true; g.add(mast);
+  for (const [y, w] of [[6.8, 1.6], [6.2, 1.2]]) {
+    box(w, .1, .1, M.mast, 0, y, 0, g);
+    for (const s of [-1, 1]) box(.06, .14, .06, M.bank, s * (w / 2 - .06), y + .12, 0, g, false);
+  }
+  const draht = new THREE.MeshBasicMaterial({ color: "#6d756f" });
+  const wire = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(12.4 - .74, 6.9, -1.2), new THREE.Vector3(11.3, 5.3, -2.5), new THREE.Vector3(10.2, 5.6, -3.2)), 16, .012, 4), draht);
+  scene.add(wire);
+}
+const rnd = mulberry(42);
+function busch(x, z, s = 1, m = M.blatt) {
+  const b = new THREE.Mesh(new THREE.IcosahedronGeometry(.6 * s, 1), m);
+  b.position.set(x, .45 * s, z); b.scale.y = .75; b.rotation.y = rnd() * 6; b.castShadow = true; b.receiveShadow = true; scene.add(b);
+}
+function baum(x, z, s = 1) {
+  const st = new THREE.Mesh(new THREE.CylinderGeometry(.1 * s, .14 * s, 2.2 * s, 8), M.stamm);
+  st.position.set(x, 1.1 * s, z); st.castShadow = true; scene.add(st);
+  for (let i = 0; i < 4; i++) {
+    const k = new THREE.Mesh(new THREE.IcosahedronGeometry((1 + rnd() * .5) * s, 1), i % 2 ? M.blatt : M.blatt2);
+    k.position.set(x + (rnd() - .5) * 1.4 * s, (2.6 + rnd() * 1.2) * s, z + (rnd() - .5) * 1.4 * s);
+    k.castShadow = true; scene.add(k);
+  }
+}
+busch(11.6, .6, 1.1); busch(10.9, 1.4, .8, M.blatt2); busch(-13.8, 1.8, 1.2); busch(-12.6, -7.5, 1, M.blatt2);
+busch(1.2, 1.6, .5); busch(3, -10.5, 1.3); busch(-4.2, -8.8, .9, M.blatt2); busch(8.9, 1.1, .45);
+baum(-2.2, -9.4, 1.1); baum(13, -8.5, .9);
+const lampen = [];
+for (const [x, z] of [[6.2, 2.5], [6.2, 5.5], [-4.5, 1.2]]) {
+  box(.16, .5, .16, M.dachrand, x, .25, z);
+  box(.17, .08, .17, M.lampe, x, .54, z, scene, false);
+  box(.2, .03, .2, M.dachrand, x, .6, z, scene, false);
+  const l = new THREE.PointLight("#FFC98A", 0, 5, 1.8); l.position.set(x, .75, z); scene.add(l);
+  lampen.push(l);
+}
+{ // Wandleuchte neben der Haustür
+  box(.1, .3, .1, M.lampe, 8.1, 2.3, .06, scene, false);
+  const l = new THREE.PointLight("#FFC98A", 0, 6, 1.8); l.position.set(8.1, 2.2, .5); scene.add(l); lampen.push(l);
+}
+
+// ---------- Škoda Enyaq iV 80 (Modell aus enyaq.js), rückwärts eingeparkt, Front zum Tor
+const auto = baueEnyaq({ farbe: FARBEN["Mondweiß"] });
+auto.gruppe.rotation.y = -Math.PI / 2;   // Front (lokal +x) zeigt zum Tor (+z), Ladeklappe zur Wallbox
+auto.gruppe.traverse(o => { if (o.isMesh) o.castShadow = true; });
+scene.add(auto.gruppe);
+// Die Ladeklappe sitzt hinten und das Kabel ist von vorn verdeckt — deshalb zeigt
+// ein Lime-Schein auf dem Garagenboden unter dem Auto, dass gerade geladen wird.
+const ladeSchein = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.6), saumMat());
+ladeSchein.rotation.x = -Math.PI / 2; ladeSchein.position.set(-9.3, .05, -3.0); scene.add(ladeSchein);
+const ladeLicht = new THREE.PointLight(LIME, 0, 2.6, 2); ladeLicht.position.set(-9.3, .35, -.9); scene.add(ladeLicht);
+const PARK = new THREE.Vector3(-9.3, 0, -3.0);
+const DRAUSSEN = new THREE.Vector3(-9.3, 0, 7.5);
+auto.gruppe.position.copy(PARK);
+// Kabel Wallbox → Ladeklappe, mit Streifen-Textur, die bei Ladung „fließt"
+const STROM_TEX = canvasTex(64, 8, (g, w, h) => {
+  g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.fillRect(0, 0, 18, h);
+}, 14, 1);
+M.kabel.emissiveMap = STROM_TEX;
+let kabel;
+function baueKabel() {
+  auto.gruppe.updateMatrixWorld(true);
+  const port = auto.port.getWorldPosition(new THREE.Vector3());
+  const a = tor.wallboxPos, mitte = a.clone().lerp(port, .5);
+  mitte.y = .25;
+  const kurve = new THREE.CatmullRomCurve3([a, a.clone().add(new THREE.Vector3(.25, -.6, 0)), mitte, port]);
+  if (kabel) { kabel.geometry.dispose(); scene.remove(kabel); }
+  kabel = new THREE.Mesh(new THREE.TubeGeometry(kurve, 48, .022, 8), M.kabel);
+  kabel.castShadow = true; scene.add(kabel);
+}
+baueKabel();
+
+// ---------- Licht & Tageszeit ---------------------------------------------------
+const hemi = new THREE.HemisphereLight("#EAF2FF", "#B5C79E", .9); scene.add(hemi);
+const sonne = new THREE.DirectionalLight("#FFF6E8", 2.2);
+sonne.castShadow = true;
+sonne.shadow.mapSize.set(2048, 2048);
+Object.assign(sonne.shadow.camera, { left: -20, right: 20, top: 16, bottom: -16, near: 1, far: 80 });
+sonne.shadow.bias = -.0004; sonne.shadow.normalBias = .03;
+scene.add(sonne, sonne.target);
+sonne.target.position.set(0, 0, -3);
+const pvLicht = new THREE.PointLight(LIME, 0, 9, 2); pvLicht.position.set(5, 9.2, -1); scene.add(pvLicht);
+const sgLicht = new THREE.PointLight(LIME, 0, 7, 2); sgLicht.position.set(-8, 5.2, -3); scene.add(sgLicht);
+
+function himmel(oben, unten) {
+  return canvasTex(4, 256, (g, w, h) => {
+    const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, oben); v.addColorStop(1, unten);
+    g.fillStyle = v; g.fillRect(0, 0, w, h);
+  });
+}
+const ZEITEN = {
+  tag:        { bg: himmel("#E4EEF4", "#F4F7EF"), hemi: ["#EAF2FF", "#B5C79E", .6], sonne: ["#FFF6E8", 2.9, [26, 19, 9]],
+                env: .32, fenster: 0, lampen: 0, belicht: 1.0 },
+  daemmerung: { bg: himmel("#3E5577", "#E8B48C"), hemi: ["#8FA3C8", "#6B5A48", .4], sonne: ["#FFB27A", 2.0, [28, 6, 4]],
+                env: .16, fenster: .9, lampen: 1.2, belicht: 1.05 },
+  nacht:      { bg: himmel("#07111B", "#15283A"), hemi: ["#5F7898", "#1B2A22", .22], sonne: ["#A8BEE0", .35, [-8, 20, 14]],
+                env: .08, fenster: 2.2, lampen: 3.5, belicht: 1.1 },
+};
+// welche Fenster abends Licht haben (fest, damit das Bild ruhig bleibt)
+const LICHT_AN = new Set([1, 3, 4, 5, 8, 10, 12, 14, 17]);
+fensterGlas.forEach((m, i) => { if (LICHT_AN.has(i)) m.material = M.glasLicht; });
+
+// ---------- Zustand ---------------------------------------------------------------
+const zustand = { pvHaus: 4.8, pvGarage: 3.1, enyaq: true, laden: 3.7, wp: false, zeit: "tag" };
+const anim = { tor: 1, auto: 1 };         // 0 = zu/draußen, 1 = offen/geparkt
+let autoPhase = "steht";
+
+function setzeZeit(z) {
+  const c = ZEITEN[z]; zustand.zeit = z;
+  scene.background = c.bg;
+  hemi.color.set(c.hemi[0]); hemi.groundColor.set(c.hemi[1]); hemi.intensity = c.hemi[2];
+  sonne.color.set(c.sonne[0]); sonne.intensity = c.sonne[1];
+  sonne.position.set(...c.sonne[2]);
+  scene.environmentIntensity = c.env;
+  M.glasLicht.emissiveIntensity = c.fenster;
+  M.lampe.emissiveIntensity = c.lampen > 0 ? 1.5 : 0;
+  lampen.forEach(l => l.intensity = c.lampen);
+  renderer.toneMappingExposure = c.belicht;
+  document.querySelectorAll("#zeit button").forEach(b => b.setAttribute("aria-pressed", b.dataset.zeit === z));
+}
+
+const fmt = kw => kw < .05 ? "0 W" : kw < 1 ? `${Math.round(kw * 1000)} W` : `${kw.toFixed(1).replace(".", ",")} kW`;
+function chips() {
+  const liste = [
+    ["PV Haus", zustand.pvHaus >= .05, fmt(zustand.pvHaus)],
+    ["PV Garage", zustand.pvGarage >= .05, fmt(zustand.pvGarage)],
+    ["Enyaq", zustand.enyaq, zustand.enyaq ? (zustand.laden >= .05 ? `lädt ${fmt(zustand.laden)}` : "angesteckt") : "weg"],
+    ["WP", zustand.wp, zustand.wp ? "läuft" : "Ruhe"],
+  ];
+  document.getElementById("chips").innerHTML = liste.map(([n, an, w]) =>
+    `<span class="chip${an ? " an" : ""}">${n} ${w}</span>`).join("");
+  document.getElementById("o-pvHaus").textContent = fmt(zustand.pvHaus);
+  document.getElementById("o-pvGarage").textContent = fmt(zustand.pvGarage);
+  document.getElementById("o-laden").textContent = zustand.enyaq ? fmt(zustand.laden) : "—";
+  document.getElementById("laden").disabled = !zustand.enyaq;
+}
+
+// Intensität wie in der 2D-Szene: 0,35 bei 50 W → 0,95 ab ~6 kW (Garage: 5,64 kWp als Bezug)
+const pvI = (kw, voll) => kw < .05 ? 0 : Math.min(.95, .35 + .6 * kw / voll);
+
+// ---------- Steuerung ---------------------------------------------------------------
+const $ = id => document.getElementById(id);
+for (const id of ["pvHaus", "pvGarage", "laden"]) $(id).addEventListener("input", e => { zustand[id] = +e.target.value; chips(); });
+$("enyaq").addEventListener("change", e => { zustand.enyaq = e.target.checked; chips(); starteAuto(); });
+$("wp").addEventListener("change", e => { zustand.wp = e.target.checked; chips(); });
+document.querySelectorAll("#zeit button").forEach(b => b.addEventListener("click", () => setzeZeit(b.dataset.zeit)));
+const PRESETS = {
+  mittag: { pvHaus: 7.4, pvGarage: 4.6, enyaq: true, laden: 7.2, wp: true, zeit: "tag" },
+  abend:  { pvHaus: 0, pvGarage: 0, enyaq: true, laden: 0, wp: false, zeit: "daemmerung" },
+  nacht:  { pvHaus: 0, pvGarage: 0, enyaq: false, laden: 0, wp: false, zeit: "nacht" },
+};
+document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
+  const p = PRESETS[b.dataset.preset], warDa = zustand.enyaq;
+  Object.assign(zustand, p);
+  $("pvHaus").value = p.pvHaus; $("pvGarage").value = p.pvGarage; $("laden").value = p.laden;
+  $("enyaq").checked = p.enyaq; $("wp").checked = p.wp;
+  setzeZeit(p.zeit); chips();
+  if (warDa !== p.enyaq) starteAuto();
+}));
+$("reset").addEventListener("click", () => { $("frei").checked = false; controls.enabled = false; appAnsicht(); });
+$("frei").addEventListener("change", e => { controls.enabled = e.target.checked; if (!controls.enabled) appAnsicht(); });
+$("png").addEventListener("click", () => {
+  renderer.render(scene, camera);
+  renderer.domElement.toBlob(b => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+    a.download = `leo-ems-haus-3d-${zustand.zeit}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, "image/png");
+});
+$("zu").addEventListener("click", () => {
+  const s = $("steuer"); s.classList.toggle("eingeklappt");
+  $("zu").setAttribute("aria-expanded", !s.classList.contains("eingeklappt"));
+});
+
+// Ablauf wie T-EF-9, hier in 3D: Anstecken → Tor öffnet (1,2 s) → Enyaq setzt
+// rückwärts ein → steht. Abstecken → fährt heraus → Tor schließt.
+function starteAuto() {
+  if (WEICH) { anim.tor = anim.auto = zustand.enyaq ? 1 : 0; autoPhase = "steht"; return; }
+  autoPhase = zustand.enyaq ? "tor-auf" : "ausfahren";
+}
+
+// ---------- Schleife ----------------------------------------------------------------
+const uhr = new THREE.Clock();
+const leicht = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+// Standbild: keine zeitabhängigen Effekte (Glanzwelle, Atmen, Puls) und keine PV-Streulichter,
+// damit jede Ebene deterministisch und räumlich sauber auf ihr Motiv begrenzt ist
+let standbild = false;
+const RUHIG = () => WEICH || standbild;
+function schritt() {
+  const dt = Math.min(uhr.getDelta(), .05), t = uhr.elapsedTime;
+  if (!standbild) {
+    aktualisiere(dt, t);
+    if (controls.enabled) controls.update();
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(schritt);
+}
+function aktualisiere(dt, t) {
+
+  // Tor + Auto
+  if (autoPhase === "tor-auf") { anim.tor = Math.min(1, anim.tor + dt / 1.2); if (anim.tor >= 1) autoPhase = "einfahren"; }
+  else if (autoPhase === "einfahren") { anim.auto = Math.min(1, anim.auto + dt / 2.6); if (anim.auto >= 1) autoPhase = "steht"; }
+  else if (autoPhase === "ausfahren") { anim.auto = Math.max(0, anim.auto - dt / 2.6); if (anim.auto <= 0) autoPhase = "tor-zu"; }
+  else if (autoPhase === "tor-zu") { anim.tor = Math.max(0, anim.tor - dt / 1.2); if (anim.tor <= 0) autoPhase = "steht"; }
+  tor.pivot.rotation.x = leicht(anim.tor) * Math.PI / 2 * .97;
+  const k = leicht(anim.auto);
+  const vorher = auto.gruppe.position.z;
+  auto.gruppe.position.lerpVectors(DRAUSSEN, PARK, k);
+  auto.gruppe.visible = anim.auto > .001;
+  for (const r of auto.raeder) r.rotation.z -= (auto.gruppe.position.z - vorher) / .37;
+  const parkt = anim.auto >= 1 && zustand.enyaq;
+  kabel.visible = parkt;
+  const laedt = parkt && zustand.laden >= .05;
+  M.kabel.emissiveIntensity = laedt ? 1.6 : 0;
+  const puls = RUHIG() ? 1 : .75 + .25 * Math.sin(t * 2.2);
+  ladeSchein.material.opacity = laedt ? puls : 0;
+  ladeLicht.intensity = laedt ? 5 * puls : 0;
+  if (laedt && !WEICH) STROM_TEX.offset.x -= dt * (.4 + zustand.laden * .12);
+  M.led.emissiveIntensity = laedt ? 1.4 + (RUHIG() ? 0 : Math.sin(t * 3) * .5) : (parkt ? .8 : .15);
+  auto.setzeLaden(parkt, laedt ? 1 : .3);
+  M.ledPanel.emissiveIntensity = anim.tor * 1.3;
+  tor.licht.intensity = anim.tor * (zustand.zeit === "tag" ? 4 : 8);
+
+  // PV-Leuchten: Grundintensität nach Leistung, Glanzwelle wandert über die Module
+  const pvFeld = (module, saeume, kw, voll, licht) => {
+    const i = pvI(kw, voll);
+    // gedeckelt: die Module sollen glimmen, nicht zu grünen Kacheln werden —
+    // tagsüber schwächer, bei Dunkelheit trägt das Leuchten mehr
+    const tag = zustand.zeit === "tag";
+    module.forEach((m, n) => {
+      const welle = RUHIG() ? 0 : Math.max(0, Math.sin(t * 1.4 - n * .55)) ** 6;
+      m.material[2].emissiveIntensity = i * (tag ? .38 + .5 * welle : .9 + .8 * welle);
+    });
+    const atmen = RUHIG() ? 1 : .85 + .15 * Math.sin(t * 2 * Math.PI / 6);
+    saeume.forEach(s => s.material.opacity = i * (tag ? .22 : .5) * atmen);
+    licht.intensity = standbild ? 0 : i * (zustand.zeit === "tag" ? 6 : 14);
+  };
+  pvFeld(pvHaus.module, [pvHaus.saum], zustand.pvHaus, 6, pvLicht);
+  pvFeld(pvGarage.module, pvGarage.saeume, zustand.pvGarage, 5.64, sgLicht);
+
+  // Wärmepumpe
+  if (zustand.wp && !RUHIG()) wp.rad.rotation.z -= dt * Math.PI * 2 / 1.6;
+}
+
+// App-Ansicht einpassen: kleinster Abstand, bei dem die ganze Hülle mit Rand ins Bild passt,
+// danach die Bildmitte auf die Hülle zentrieren (zwei Runden, weil Perspektive).
+function appAnsicht() {
+  const ziel = APP.ziel.clone();
+  const setze = d => { camera.position.copy(ziel).addScaledVector(APP.richtung, d); camera.lookAt(ziel); camera.updateMatrixWorld(); };
+  const punkte = camera.aspect < 1 ? KERN : HUELLE;
+  const ndc = () => punkte.map(p => p.clone().project(camera));
+  let d = 50;
+  for (let runde = 0; runde < 3; runde++) {
+    let lo = 5, hi = 400;
+    for (let i = 0; i < 36; i++) {
+      d = (lo + hi) / 2; setze(d);
+      ndc().every(p => Math.abs(p.x) <= .95 && Math.abs(p.y) <= .9) ? hi = d : lo = d;
+    }
+    d = hi; setze(d);
+    const q = ndc(), xs = q.map(p => p.x), ys = q.map(p => p.y);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const h = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d, w = h * camera.aspect;
+    ziel.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), cx * w)
+        .addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), cy * h);
+  }
+  setze(d); controls.target.copy(ziel);
+}
+function groesse() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  if (!controls.enabled) appAnsicht();
+}
+new ResizeObserver(groesse).observe(stage);
+if (innerWidth <= 720) { $("steuer").classList.add("eingeklappt"); $("zu").setAttribute("aria-expanded", "false"); }
+groesse(); setzeZeit("tag"); chips();
+requestAnimationFrame(schritt);
+// ---------- Standbild-Export: WebP-Ebenen + Anker für das Dashboard -----------------------
+// Je Tageszeit ein volles Grundbild (alles aus) und transparente Ebenen, die nur die Pixel
+// enthalten, die sich beim jeweiligen Zustand ändern. Das Dashboard stapelt sie in der
+// Reihenfolge EBENEN und steuert die PV-Stärke über die Deckkraft der PV-Ebenen.
+const AUS = { pvHaus: 0, pvGarage: 0, enyaq: false, laden: 0, wp: false };
+// PV zuletzt: Garagen-Innenlicht und Ladeschein strahlen (ohne Schatten) auch aufs
+// Garagendach — lägen sie oben, überdeckten sie das Modul-Leuchten.
+const EBENEN = [
+  { name: "enyaq", zustand: { enyaq: true }, gegen: "grund" },
+  { name: "laden", zustand: { enyaq: true, laden: 11 }, gegen: "enyaq" },
+  { name: "pv-haus", zustand: { pvHaus: 9.2 }, gegen: "grund" },
+  { name: "pv-garage", zustand: { pvGarage: 5.64 }, gegen: "grund" },
+];
+const ANKER = {
+  pvHaus: () => pvHaus.gruppe.getWorldPosition(new THREE.Vector3()),
+  pvGarage: () => new THREE.Vector3(-8, 3.7, -3),
+  haus: () => new THREE.Vector3(5, 4.2, -4),
+  batterie: () => new THREE.Vector3(0, .9, -5.5),
+  netz: () => new THREE.Vector3(12.4, 6.2, -1.2),
+  wallbox: () => new THREE.Vector3(-9.3, 1.6, .1),
+  enyaq: () => new THREE.Vector3(-9.3, .9, -.5),
+  wp: () => new THREE.Vector3(1.1, .75, .8),
+};
+function renderZustand(z, zeit, w, h) {
+  Object.assign(zustand, AUS, z);
+  setzeZeit(zeit);
+  anim.tor = anim.auto = zustand.enyaq ? 1 : 0; autoPhase = "steht";
+  aktualisiere(0, 0);
+  renderer.render(scene, camera);
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(renderer.domElement, 0, 0, w, h);
+  return g.getImageData(0, 0, w, h);
+}
+// Ebene = „an“-Pixel dort, wo sie sich vom Vergleichsbild unterscheiden (+2 px Rand), sonst transparent
+function ebene(an, aus, w, h) {
+  const d = an.data, a = aus.data, maske = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const j = i * 4;
+    if (Math.max(Math.abs(d[j] - a[j]), Math.abs(d[j + 1] - a[j + 1]), Math.abs(d[j + 2] - a[j + 2])) > 3) maske[i] = 1;
+  }
+  const breit = new Uint8Array(w * h), r = 2;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (maske[y * w + x])
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h) breit[yy * w + xx] = 1;
+    }
+  const out = new ImageData(w, h);
+  let n = 0;
+  for (let i = 0; i < w * h; i++) if (breit[i]) {
+    n++; const j = i * 4; out.data[j] = d[j]; out.data[j + 1] = d[j + 1]; out.data[j + 2] = d[j + 2]; out.data[j + 3] = 255;
+  }
+  return { bild: out, anteil: n / (w * h) };
+}
+const alsWebp = (bild, q) => new Promise(res => {
+  const c = document.createElement("canvas"); c.width = bild.width; c.height = bild.height;
+  c.getContext("2d").putImageData(bild, 0, 0);
+  c.toBlob(b => { const f = new FileReader(); f.onload = () => res(f.result.split(",")[1]); f.readAsDataURL(b); }, "image/webp", q);
+});
+async function exportiereEbenen({ w = 1920, h = 1080, q = .84 } = {}) {
+  const vorher = { zustand: { ...zustand }, zeit: zustand.zeit, pr: renderer.getPixelRatio(), frei: controls.enabled };
+  standbild = true; controls.enabled = false;
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); appAnsicht();
+  const dateien = {}, pruefung = {}, anteile = {};
+  for (const zeit of ["tag", "daemmerung", "nacht"]) {
+    const grund = renderZustand({}, zeit, w, h);
+    const bilder = { grund };
+    dateien[`grund-${zeit}.webp`] = await alsWebp(grund, q);
+    for (const e of EBENEN) {
+      const an = renderZustand(e.zustand, zeit, w, h);
+      bilder[e.name] = an;
+      const { bild, anteil } = ebene(an, bilder[e.gegen], w, h);
+      anteile[`${e.name}-${zeit}`] = +(anteil * 100).toFixed(2);
+      dateien[`${e.name}-${zeit}.webp`] = await alsWebp(bild, q);
+      bilder["ebene-" + e.name] = bild;
+    }
+    // Probe: alle Ebenen übereinander muss dem direkt gerenderten Vollzustand entsprechen
+    const voll = renderZustand({ pvHaus: 9.2, pvGarage: 5.64, enyaq: true, laden: 11 }, zeit, w, h);
+    const stapel = new Uint8ClampedArray(grund.data);
+    for (const e of EBENEN) {
+      const o = bilder["ebene-" + e.name].data;
+      for (let j = 0; j < o.length; j += 4) if (o[j + 3]) { stapel[j] = o[j]; stapel[j + 1] = o[j + 1]; stapel[j + 2] = o[j + 2]; }
+    }
+    let max = 0, abw = 0;
+    const box = [w, h, 0, 0];
+    for (let j = 0; j < stapel.length; j += 4) {
+      const m = Math.max(Math.abs(stapel[j] - voll.data[j]), Math.abs(stapel[j + 1] - voll.data[j + 1]), Math.abs(stapel[j + 2] - voll.data[j + 2]));
+      max = Math.max(max, m);
+      if (m > 8) {
+        abw++; const x = (j / 4) % w, y = Math.floor(j / 4 / w);
+        box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+      }
+    }
+    pruefung[zeit] = { maxAbweichung: max, pixelUeber8: abw, anteilProzent: +(abw / (w * h) * 100).toFixed(3), bereich: abw ? box : null };
+  }
+  const anker = {};
+  for (const [k, f] of Object.entries(ANKER)) {
+    const p = f().project(camera);
+    anker[k] = { x: +((p.x + 1) / 2 * 100).toFixed(2), y: +((1 - p.y) / 2 * 100).toFixed(2) };
+  }
+  // zurück in den Live-Betrieb
+  standbild = false; controls.enabled = vorher.frei;
+  renderer.setPixelRatio(vorher.pr); Object.assign(zustand, vorher.zustand); setzeZeit(vorher.zeit); groesse(); chips();
+  anim.tor = anim.auto = zustand.enyaq ? 1 : 0;
+  return { format: { breite: w, hoehe: h, qualitaet: q }, reihenfolge: ["grund", ...EBENEN.map(e => e.name)], anker, anteile, pruefung, dateien };
+}
+window.__szene = { scene, camera, controls, zustand, setzeZeit, exportiereEbenen };
+</script>
+</body>
+</html>

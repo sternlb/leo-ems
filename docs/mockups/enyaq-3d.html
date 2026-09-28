@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enyaq iV 80 Studio</title>
+<!-- Studio-Ansicht des prozeduralen Enyaq-Modells (enyaq.js), das auch in der
+     Hausansicht (energy-flow-3d.html) steckt. Mockup, three.js vom CDN. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root { --wald: #14532D; --forest: #0C1F15; --lime: #A3E635; --off: #FAFAF5; --grau: #6B7280;
+    --panel: rgba(250,250,245,.92); --text: #0A0F0C; --rand: #D7DDD2; --bg: #E9EDE8; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --panel: rgba(12,31,21,.9); --text: #FAFAF5; --rand: #25402F; --bg: #0C1F15; }
+  }
+  :root[data-theme="dark"] { --panel: rgba(12,31,21,.9); --text: #FAFAF5; --rand: #25402F; --bg: #0C1F15; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 14px/1.4 Inter, system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .kopf { position: fixed; left: 16px; top: 16px; background: var(--panel); border: 1px solid var(--rand);
+    border-radius: 2px; padding: 10px 14px; backdrop-filter: blur(6px); max-width: calc(100% - 32px); }
+  .kopf h1 { margin: 0; font: 700 18px/1.2 "Space Grotesk", sans-serif; }
+  .kopf h1 span { display: inline-block; width: 8px; height: 8px; background: var(--lime); margin-right: 8px; vertical-align: 3px; }
+  .kopf dl { display: grid; grid-template-columns: auto auto auto auto; gap: 2px 14px; margin: 8px 0 0; }
+  .kopf dt { color: var(--grau); font-size: 11px; }
+  .kopf dd { margin: 0; font: 700 12px/1.3 "Space Mono", monospace; }
+  .steuer { position: fixed; right: 16px; top: 16px; width: 250px; background: var(--panel); border: 1px solid var(--rand);
+    border-radius: 2px; padding: 12px 14px; backdrop-filter: blur(6px); max-height: calc(100% - 32px); overflow: auto; }
+  .steuer h2 { margin: 0 0 8px; font: 500 11px/1 "Space Mono", monospace; text-transform: uppercase; letter-spacing: .08em; color: var(--grau); }
+  .steuer section + section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rand); }
+  .farben { display: flex; gap: 8px; flex-wrap: wrap; }
+  .farben button { width: 30px; height: 30px; border-radius: 2px; border: 2px solid transparent; cursor: pointer; outline-offset: 2px; }
+  .farben button[aria-pressed="true"] { outline: 2px solid var(--lime); }
+  .farbname { margin-top: 6px; font: 400 12px "Space Mono", monospace; }
+  .schalter { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; cursor: pointer; }
+  .schalter input { appearance: none; width: 38px; height: 20px; border-radius: 2px; margin: 0; background: #C9D1C5; position: relative; cursor: pointer; }
+  .schalter input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; background: #fff; border-radius: 1px; transition: transform .2s; }
+  .schalter input:checked { background: var(--wald); }
+  .schalter input:checked::after { transform: translateX(18px); background: var(--lime); }
+  .knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .knopf { font: 500 12px/1 Inter, sans-serif; padding: 8px 6px; border-radius: 2px; border: 1px solid var(--rand);
+    background: transparent; color: inherit; cursor: pointer; }
+  .knopf.primaer { background: var(--lime); color: var(--wald); border-color: var(--lime); font-weight: 600; grid-column: 1 / -1; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  @media (max-width: 720px) {
+    .kopf dl { grid-template-columns: auto auto; }
+    .steuer { top: auto; bottom: 16px; left: 16px; right: 16px; width: auto; max-height: 42%; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<header class="kopf">
+  <h1><span></span>Škoda Enyaq iV 80</h1>
+  <dl>
+    <dt>Länge</dt><dd>4.649 mm</dd><dt>Breite</dt><dd>1.879 mm</dd>
+    <dt>Höhe</dt><dd>1.616 mm</dd><dt>Radstand</dt><dd>2.765 mm</dd>
+    <dt>Akku</dt><dd>82 kWh</dd><dt>AC-Laden</dt><dd>11 kW</dd>
+  </dl>
+</header>
+<aside class="steuer">
+  <section>
+    <h2>Lackierung</h2>
+    <div class="farben" id="farben"></div>
+    <div class="farbname" id="farbname"></div>
+  </section>
+  <section>
+    <h2>Zustand</h2>
+    <label class="schalter">Licht <input type="checkbox" id="licht" checked></label>
+    <label class="schalter">Crystal Face beleuchtet <input type="checkbox" id="grill"></label>
+    <label class="schalter">Lädt (Klappe offen) <input type="checkbox" id="laden"></label>
+    <label class="schalter">Studio dunkel <input type="checkbox" id="dunkel"></label>
+    <label class="schalter">Drehteller <input type="checkbox" id="dreh"></label>
+  </section>
+  <section>
+    <h2>Ansicht</h2>
+    <div class="knoepfe">
+      <button class="knopf" data-ansicht="front">Front ¾</button>
+      <button class="knopf" data-ansicht="heck">Heck ¾</button>
+      <button class="knopf" data-ansicht="seite">Seite</button>
+      <button class="knopf" data-ansicht="oben">Oben</button>
+      <button class="knopf primaer" id="png">Als PNG</button>
+    </div>
+  </section>
+</aside>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { baueEnyaq, FARBEN } from "./enyaq.js";
+
+const WEICH = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .03).texture;
+
+const camera = new THREE.PerspectiveCamera(28, 1, .1, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * .49;
+controls.minDistance = 3; controls.maxDistance = 25; controls.target.set(0, .7, 0);
+
+// Studio: runder Boden mit weichem Kontaktschatten
+const boden = new THREE.Mesh(new THREE.CircleGeometry(12, 96),
+  new THREE.MeshStandardMaterial({ color: "#E3E6E1", roughness: .55, metalness: 0 }));
+boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; scene.add(boden);
+const kontakt = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const g = c.getContext("2d"), r = g.createRadialGradient(128, 128, 10, 128, 128, 128);
+  r.addColorStop(0, "rgba(0,0,0,.55)"); r.addColorStop(.6, "rgba(0,0,0,.18)"); r.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = r; g.fillRect(0, 0, 256, 256);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = .002; scene.add(m); return m;
+})();
+const ring = new THREE.Mesh(new THREE.RingGeometry(3.6, 3.63, 128), new THREE.MeshBasicMaterial({ color: "#A3E635" }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = .003; scene.add(ring);
+
+const hemi = new THREE.HemisphereLight("#ffffff", "#cfd6cc", .6); scene.add(hemi);
+const key = new THREE.DirectionalLight("#ffffff", 2.2);
+key.position.set(5, 9, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 30 });
+key.shadow.bias = -.0003; key.shadow.normalBias = .02; key.shadow.radius = 4;
+scene.add(key);
+const rim = new THREE.DirectionalLight("#dfe8ff", 1.0); rim.position.set(-6, 4, -5); scene.add(rim);
+
+function verlauf(oben, unten) {
+  const c = document.createElement("canvas"); c.width = 4; c.height = 256;
+  const g = c.getContext("2d"), v = g.createLinearGradient(0, 0, 0, 256);
+  v.addColorStop(0, oben); v.addColorStop(1, unten); g.fillStyle = v; g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const HELL = { bg: verlauf("#F4F6F2", "#DCE2DA"), boden: "#E3E6E1", hemi: .6, key: 2.2, env: .9 };
+const DUNKEL = { bg: verlauf("#0C1F15", "#050B08"), boden: "#12241A", hemi: .15, key: .9, env: .45 };
+function studio(d) {
+  const c = d ? DUNKEL : HELL;
+  scene.background = c.bg; boden.material.color.set(c.boden);
+  hemi.intensity = c.hemi; key.intensity = c.key; scene.environmentIntensity = c.env;
+}
+
+const auto = baueEnyaq();
+auto.gruppe.traverse(o => { if (o.isMesh) o.castShadow = true; });
+scene.add(auto.gruppe);
+
+// Bedienung
+const $ = id => document.getElementById(id);
+const farben = $("farben");
+Object.entries(FARBEN).forEach(([name, hex], i) => {
+  const b = document.createElement("button"); b.style.background = hex; b.title = name;
+  b.setAttribute("aria-label", name); b.setAttribute("aria-pressed", i === 0);
+  b.onclick = () => {
+    auto.setzeFarbe(hex); $("farbname").textContent = name;
+    farben.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  };
+  farben.appendChild(b);
+});
+$("farbname").textContent = Object.keys(FARBEN)[0];
+$("licht").onchange = e => auto.setzeLicht(e.target.checked);
+$("grill").onchange = e => auto.setzeGrill(e.target.checked);
+$("laden").onchange = e => auto.setzeLaden(e.target.checked);
+$("dunkel").onchange = e => studio(e.target.checked);
+const ANSICHTEN = {
+  front: [6.2, 1.9, 5.4], heck: [-6.2, 2.1, 5.0], seite: [0, 1.1, 8.6], oben: [4.5, 7.5, 5.5],
+};
+function ansicht(n) { camera.position.set(...ANSICHTEN[n]); controls.target.set(0, .7, 0); }
+document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => ansicht(b.dataset.ansicht));
+$("png").onclick = () => {
+  renderer.render(scene, camera);
+  renderer.domElement.toBlob(b => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "enyaq-iv80.png"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+};
+
+function groesse() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  camera.fov = w / h < 1 ? 45 : 28; camera.updateProjectionMatrix();
+}
+new ResizeObserver(groesse).observe(stage);
+studio(false); ansicht("front"); groesse();
+
+const uhr = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = uhr.getDelta();
+  if ($("dreh").checked && !WEICH) auto.gruppe.rotation.y += dt * .25;
+  controls.update(); renderer.render(scene, camera);
+});
+window.__studio = { scene, camera, controls, auto, ansicht };
+</script>
+</body>
+</html>
