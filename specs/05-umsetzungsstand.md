@@ -68,7 +68,7 @@ Warmwasser-Seite ist im Realbetrieb bestätigt (siehe REQ-010/013).
 |---|---|---|---|
 | REQ-020 Entladegrenze beim EV-Laden | ✅ *(dynamisch seit v0.9.0, Freigabe seit v0.10.0)* | `planner/batt_limit.py`, `core/loop.py`, `safety/guard.py` | **T** `test_batt_limit` (17 Fälle), `test_laden_und_entladegrenze`, `test_entladegrenze_folgt_dem_netzbezug`, `test_schnell_modus_sperrt_die_batterie_hart`, `test_schnell_mit_batterie_gibt_die_grenze_frei` · **L** offen für v0.9.0/v0.10.0 |
 | REQ-021 SoC-Reserve respektieren | ✅ *(seit v0.10.0 wirklich durchgesetzt)* | `safety/guard.py`, `planner/batt_limit.py`, `planner/surplus.py` | **T** `test_batterie_reserve`, `test_batterie_vorrang_unter_priority_soc`, `test_freigabe_endet_an_der_reserve`, `test_reserve_hysterese_verhindert_flattern`, `test_pv_batterie_faellt_an_der_reserve_zurueck` |
-| REQ-022 Batterieladung zeitlich steuern | ⚪ (Should, Stufe 3) | — | — |
+| REQ-022 Batterieladung zeitlich steuern | 🔵 *(seit v0.22.0, Issue #21: Ladeplan als Tor `batterie_plan`; Drosseln per `max_charge` offen)* | `planner/batt_plan.py`, `planner/prioritaet.py`, `planner/surplus.py`, `core/loop.py` | **T** `test_batt_plan.py` (Zielzeit, Rate aus der Prognose gedeckt, rollierend, „alles" bei schwacher Prognose, Überschussformel, Liste, Regelschleife) |
 | REQ-023 Netzladen bei dynamischem Tarif | ⚪ (Should, Stufe 3) | — | — |
 | REQ-024 Rückfall auf autonome Regelung | ✅ Lease/TTL (ADR-005) | `safety/guard.py` | **T** `test_lease_laeuft_nach_ttl_aus`, `test_lease_laeuft_ohne_erneuerung_aus`, `test_sweep_meldet_abgelaufene_leases` |
 

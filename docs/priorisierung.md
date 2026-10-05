@@ -33,6 +33,7 @@ Vier Einträge, frei sortierbar:
 | `wallbox` | Verbraucher | PV-Überschussladen des Enyaq |
 | `warmwasser` | Verbraucher | Warmwasser-Boost der Wärmepumpe |
 | `batterie_voll` | Tor | Wie `batterie_vorrang`, Schwelle 100 % |
+| `batterie_plan` | Tor | Hält die geplante Mindest-Ladeleistung der Batterie zurück (Issue #21, siehe unten) |
 
 **Verbraucher** nehmen der Reihe nach aus dem Topf, was sie brauchen; was übrig
 bleibt, geht an den nächsten.
@@ -53,6 +54,37 @@ batterie_vorrang (25 %)  →  wallbox  →  warmwasser  →  batterie_voll
 `batterie_voll` ganz unten ist der Normalfall und tut nichts — unter ihm steht
 niemand mehr, der Rest landet ohnehin in der Batterie. Wer es nach oben zieht,
 sagt: erst die Batterie voll, dann alles andere.
+
+## Das Plan-Tor (Issue #21, seit v0.22.0)
+
+`batterie_plan` hat keine SoC-Schwelle, sondern eine **Leistung**. Aus der
+PV-Prognose wird die kleinste konstante Ladeleistung gerechnet, mit der die
+Hausbatterie eine Stunde vor dem Fall der Prognose unter 1 kW voll ist
+(`planner/batt_plan.py`). Gerechnet wird nur mit dem, was nach der Grundlast
+(`prognose_grundlast_w`) übrig bleibt — der Plan braucht kein Netz. Die Rate
+wird in jedem Tick neu bestimmt; irrt die Prognose, zieht sie nach.
+
+| Lage | Was das Tor zurückhält |
+|---|---|
+| Prognose reicht | die geplante Rate, z. B. 0,8 kW — der Rest geht nach unten weiter |
+| Prognose reicht nicht, kommt heute nie über 1 kW oder Zielzeit vorbei | **alles**, wie `batterie_voll` (Leo, 2026-10-05) |
+| Batterie voll | nichts |
+| keine Prognose | nichts (Fail-Safe E4) |
+
+Die Rate ist ein **Minimum**, keine Obergrenze: Nimmt niemand sonst ab, lädt
+die E3DC so schnell sie will. Wer über dem Tor steht, bekommt alles, was er
+braucht (Leo, 2026-10-05). Lädt die Batterie gerade weniger als ihre Rate,
+weil ein Verbraucher unter dem Tor zieht, sinkt dessen Budget um die
+Differenz. Kann sie nicht mehr aufnehmen, erscheint das als Einspeisung, und die
+hebt das Budget wieder an.
+
+Vorgabe-Stelle ist **ganz unten** — dort wirkt es nicht, ein Update ändert
+nichts. Eine Liste aus v0.21 bekommt den Eintrag beim Laden unten angehängt und
+behält ihre Reihenfolge. Über die API wird dagegen nur die vollständige Liste
+angenommen.
+
+Stellschrauben: `batt_plan_pv_schwelle_w` (1000), `batt_plan_vorlauf_min` (60),
+`hausbatterie_kwh` (12,0). Status: `batterieplan` in `/api/v1/status`.
 
 ## Reihenfolge ist kein Verbot
 

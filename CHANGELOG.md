@@ -8,6 +8,31 @@ sie im Update-Dialog an. Ohne sie meldet Home Assistant
 Ausführliche Begründungen zu jeder Änderung stehen in den Specs (`specs/`) und in
 der Projektnotiz im Second Brain.
 
+## 0.22.0
+
+**Ladeplan für die Hausbatterie (Issue #21, REQ-022).** Neuer Eintrag in der
+Prioritätenliste: „Hausbatterie nach Plan". Aus der PV-Prognose rechnet das EMS
+die kleinste gleichmäßige Ladeleistung, mit der die Batterie eine Stunde bevor
+die PV unter 1 kW fällt voll ist. Diese Leistung hält der Eintrag für alles
+zurück, was unter ihm steht; was darüber liegt, bekommen Wallbox und
+Warmwasser. Wer über dem Eintrag steht, bekommt alles, was er braucht.
+
+Beispiel: 10:00, Batterie 50 %, sonniger Tag bis 18:50 über 1 kW ⇒ voll bis
+17:50, mindestens 0,8 kW. Bei 3 kW Batterieladung bleiben 2,1 kW fürs Auto statt
+2,9 kW.
+
+Gerechnet wird nur mit der PV nach Abzug der Grundlast, der Plan braucht kein
+Netz. Reicht die Prognose nicht (oder ist die Zielzeit vorbei und die Batterie
+nicht voll), hält der Eintrag den ganzen Überschuss zurück wie „Hausbatterie
+bis voll". Die Rate wird alle 10 s neu gerechnet. Sie ist ein Minimum: Nimmt
+sonst niemand den Strom, lädt die E3DC weiter so schnell sie will.
+
+Der Eintrag steht nach dem Update ganz unten und wirkt dort nicht — eine
+gespeicherte Reihenfolge bleibt erhalten. Auf der Übersicht steht in seiner
+Zeile die aktuelle Rate und die Zielzeit, der Grund im Tooltip.
+Stellschrauben: `batt_plan_pv_schwelle_w`, `batt_plan_vorlauf_min`,
+`hausbatterie_kwh`.
+
 ## 0.21.0
 
 **Neue Hausansicht in 3D (Spec 04, Phase 9).** Die gezeichnete Ostansicht ist

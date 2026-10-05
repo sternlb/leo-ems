@@ -278,6 +278,16 @@ def test_prioritaet_wird_streng_geprueft():
 
 def test_prioritaet_wird_uebernommen():
     c = make_client(ingress_host="testclient")
-    neu = ["batterie_vorrang", "warmwasser", "wallbox", "batterie_voll"]
+    neu = ["batterie_vorrang", "batterie_plan", "warmwasser", "wallbox", "batterie_voll"]
     assert c.put("/api/v1/config", json={"prioritaet": neu}).status_code == 200
     assert c.get("/api/v1/config").json()["prioritaet"] == neu
+
+
+def test_prioritaet_ohne_plan_tor_wird_abgelehnt():
+    """Die alte Vier-Eintrags-Liste wird über die API nicht still ergänzt
+    (Issue #21): Das hängte das Plan-Tor nach unten, auch wenn Leo es gerade
+    nach oben gezogen hatte. Der Lesepfad ergänzt, der Schreibpfad nicht."""
+    c = make_client(ingress_host="testclient")
+    alt = ["batterie_vorrang", "warmwasser", "wallbox", "batterie_voll"]
+    r = c.put("/api/v1/config", json={"prioritaet": alt})
+    assert r.status_code == 422 and "batterie_plan" in r.text

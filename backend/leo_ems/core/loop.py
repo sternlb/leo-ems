@@ -25,6 +25,8 @@ from ..planner import (
     plane_garantieladung,
     verbraucher_reihenfolge,
 )
+from ..planner.batt_plan import BattPlan, plane_batterieladung
+from ..planner.prioritaet import unter_plan
 from ..planner.prognose import energie_wh, punkte_aus, zusammenfassung
 from ..planner.rules import Zielauftrag, ZielEntscheid, entscheide_zielladung
 from ..planner.surplus import naechste_batt_kappe
@@ -176,6 +178,13 @@ class ControlLoop:
         self._prognose_aktualisieren(
             await self._safe_read(self.adapters.get("forecast"), "forecast")
         )
+        # 5c) Ladeplan der Hausbatterie (Issue #21): Mindest-Ladeleistung, mit der
+        #     sie rechtzeitig vor dem Abend voll wird. Wirkt nur auf Verbraucher
+        #     unter dem Tor `batterie_plan`; ohne Prognose gar nicht (E4).
+        batt_plan = plane_batterieladung(
+            self._prognose_punkte, now, e_data["soc_batterie_pct"], self.cfg
+        )
+        unter_dem_plan = unter_plan(self.cfg.prioritaet)
 
         # 6) Garantieladung gegen die Regelliste (Spec §4.3), mit Prognose (Issue #8)
         plan = plane_garantieladung(
@@ -201,26 +210,31 @@ class ControlLoop:
         reihenfolge = verbraucher_reihenfolge(self.cfg.prioritaet, self.cfg)
         schwelle = dict(reihenfolge)
 
-        def topf_w(tor_pct: int) -> float:
-            """Verteilbarer Überschuss für einen Verbraucher mit dieser Torschwelle.
+        def topf_w(verbraucher: str) -> float:
+            """Verteilbarer Überschuss für diesen Verbraucher — nach den Toren über ihm.
 
-            Steht kein zweites Batterie-Tor im Spiel, ist das exakt der Wert von
-            v0.17 — dieselbe geglättete Reihe, nicht eine zweite mit eigenem
-            Mittelwert. Nur eine abweichende Schwelle bekommt eine eigene Reihe.
+            Steht kein zweites Batterie-Tor und nicht das Plan-Tor im Spiel, ist
+            das exakt der Wert von v0.17 — dieselbe geglättete Reihe, nicht eine
+            zweite mit eigenem Mittelwert. Nur eine abweichende Schwelle oder ein
+            Ladeplan bekommt eine eigene Reihe.
             """
-            if tor_pct == self.cfg.priority_soc_pct:
+            tor_pct = schwelle.get(verbraucher, self.cfg.priority_soc_pct)
+            vorbehalt = (batt_plan.vorbehalt_w
+                         if batt_plan and verbraucher in unter_dem_plan else None)
+            if tor_pct == self.cfg.priority_soc_pct and not vorbehalt:
                 roh = surplus
             else:
                 roh = self._glätten(
                     berechne_ueberschuss(
                         p_lade, e_data["p_netz_w"], e_data["p_batterie_w"],
                         e_data["soc_batterie_pct"], self.cfg, tor_soc_pct=tor_pct,
+                        batt_vorbehalt_w=vorbehalt,
                     ),
-                    f"pv_tor{tor_pct}",
+                    f"pv_tor{tor_pct}" + ("_plan" if vorbehalt else ""),
                 )
             return roh + wp_boost_w
 
-        verteilbar = topf_w(schwelle.get("wallbox", self.cfg.priority_soc_pct))
+        verteilbar = topf_w("wallbox")
 
         # In PV+Batterie regelt die Ladesteuerung gegen das größere Budget
         # (Issue #11). `batt_verfuegbar` schneidet die Freigabe an der Reserve ab;
@@ -267,7 +281,7 @@ class ControlLoop:
                 ziel_laden=bool(ziel and ziel.laden), ziel_grund=ziel.grund if ziel else "",
             )
 
-        wp_topf = topf_w(schwelle.get("warmwasser", self.cfg.priority_soc_pct))
+        wp_topf = topf_w("warmwasser")
         if wallbox_zuerst:
             cmd = lade_entscheidung(ev_budget)
             # 7b) Wärmepumpe (Stufe 2, REQ-010/011): sieht, was nach der Wallbox
@@ -356,6 +370,8 @@ class ControlLoop:
             "ladeplan": self._ladeplan_status(plan, soc_v),
             # PV-Prognose je Anlage für das Dashboard (REQ-051, Issue #20)
             "prognose": zusammenfassung(self.prognose, now),
+            # Ladeplan der Hausbatterie (Issue #21) und für wen er gerade gilt
+            "batterieplan": self._batt_plan_status(batt_plan, unter_dem_plan),
             # Auftrag des Modus „Zielladung" — die App zeigt Ziel und Startzeit.
             "zielladung": self._ziel_status(ziel),
             # Entladegrenze: `entladesperre` bleibt das grobe Ja/Nein für die
@@ -582,6 +598,23 @@ class ControlLoop:
             self._prognose_punkte, self.cfg.prognose_grundlast_w, self.cfg.prognose_faktor
         )
         return lambda von, bis: energie_wh(punkte, von, bis, grundlast, faktor)
+
+    @staticmethod
+    def _batt_plan_status(plan: BattPlan | None, unter: frozenset[str]) -> dict | None:
+        """Anzeige des Batterie-Ladeplans. `vorbehalt_w` ist None, wenn das Tor
+        den ganzen Überschuss zurückhält — unendlich passt in kein JSON."""
+        if plan is None:
+            return None
+        return {
+            "ziel": plan.ziel.isoformat(timespec="minutes") if plan.ziel else None,
+            "e_fehlt_kwh": round(plan.e_fehlt_wh / 1000.0, 1),
+            "vorbehalt_w": None if plan.alles else round(plan.vorbehalt_w),
+            "alles": plan.alles,
+            "grund": plan.grund,
+            # Wen der Plan gerade zurückhält. Leer = das Tor steht unten und
+            # wirkt nicht; der Plan wird trotzdem gerechnet und angezeigt.
+            "gilt_fuer": sorted(unter),
+        }
 
     @staticmethod
     def _ladeplan_status(plan, soc_v: float | None) -> dict | None:

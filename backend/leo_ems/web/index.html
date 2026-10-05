@@ -2201,7 +2201,7 @@ async function ladeHistorie() {
 // erst freigeben, wenn ihre Schwelle erreicht ist. Tore stehen deshalb
 // gestrichelt und tragen keine Zuteilung — sie bekommen nichts, sie halten
 // zurück.
-const PRIO_TOR = { batterie_vorrang: true, batterie_voll: true };
+const PRIO_TOR = { batterie_vorrang: true, batterie_voll: true, batterie_plan: true };
 function prioName(k) {
   const schwelle = cfgCache ? cfgCache.priority_soc_pct : 25;
   return {
@@ -2209,6 +2209,7 @@ function prioName(k) {
     wallbox: "Wallbox — PV-Überschuss",
     warmwasser: "Warmwasser-Boost",
     batterie_voll: "Hausbatterie bis voll",
+    batterie_plan: "Hausbatterie nach Plan",
   }[k] || k;
 }
 
@@ -2239,9 +2240,21 @@ function renderPrio(st) {
   // Zahlen bei jedem Tick, Aufbau nur bei Änderung: Ein Neubau im Sekundentakt
   // würde jeden Klick verschlucken.
   for (const el of $("prio").querySelectorAll("[data-w]")) {
+    if (el.dataset.w === "batterie_plan") { planText(el, st.batterieplan); continue; }
     const w = (st.zuteilung_w || {})[el.dataset.w];
     el.textContent = w == null ? "" : (w > 0 ? fmtFluss(w) : "—");
   }
+}
+
+// Das Plan-Tor (Issue #21) bekommt nichts zugeteilt wie die anderen Tore, es
+// hält eine Leistung zurück. Die steht in seiner Zeile, der Grund im Tooltip.
+function planText(el, plan) {
+  el.title = plan ? plan.grund : "keine PV-Prognose — das Tor wirkt nicht";
+  if (!plan) { el.textContent = "ohne Prognose"; return; }
+  const bis = plan.ziel ? " bis " + plan.ziel.slice(11, 16) : "";
+  el.textContent = plan.alles ? "alles" + bis
+    : plan.vorbehalt_w > 0 ? "≥ " + (fmtFluss(plan.vorbehalt_w) || plan.vorbehalt_w + " W") + bis
+    : "voll";
 }
 
 async function prioTauschen(liste, a, b) {

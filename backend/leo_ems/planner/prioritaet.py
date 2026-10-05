@@ -20,13 +20,20 @@ Daraus folgt die ganze Rechnung hier: Für jeden Verbraucher zählt die
 **höchste** Torschwelle, die über ihm steht. Mehrere Tore übereinander sind
 damit kein Sonderfall, und die Standardliste (Tor 25 % → Wallbox → Warmwasser →
 Tor 100 %) ergibt exakt das Verhalten von v0.17.
+
+**Das Plan-Tor** (`batterie_plan`, Issue #21) hat keine SoC-Schwelle, sondern
+eine Leistung: Es hält für alles darunter die geplante Mindest-Ladeleistung der
+Batterie zurück (`planner/batt_plan.py`). Es steht deshalb nicht in `TORE`,
+sondern wird je Verbraucher nur als „steht drüber oder nicht" ausgewertet
+(`unter_plan`). Seine Vorgabe-Stelle ist ganz unten — dort wirkt es nicht.
 """
 
 from __future__ import annotations
 
 # Reihenfolge hier = Vorgabe-Reihenfolge. Sie bildet das Verhalten bis v0.17
 # ab, damit ein Update nichts verändert, solange niemand etwas umstellt.
-STANDARD: tuple[str, ...] = ("batterie_vorrang", "wallbox", "warmwasser", "batterie_voll")
+STANDARD: tuple[str, ...] = (
+    "batterie_vorrang", "wallbox", "warmwasser", "batterie_voll", "batterie_plan")
 
 VERBRAUCHER: frozenset[str] = frozenset({"wallbox", "warmwasser"})
 # Schwelle je Tor. `None` heißt „aus der Konfiguration" (`priority_soc_pct`);
@@ -34,7 +41,12 @@ VERBRAUCHER: frozenset[str] = frozenset({"wallbox", "warmwasser"})
 # einstellbare Zahl ohne belegten Bedarf kostet nur Bedienfläche.
 TORE: dict[str, int | None] = {"batterie_vorrang": None, "batterie_voll": 100}
 
-BEKANNT: frozenset[str] = VERBRAUCHER | frozenset(TORE)
+PLAN = "batterie_plan"
+
+BEKANNT: frozenset[str] = VERBRAUCHER | frozenset(TORE) | {PLAN}
+# Einträge, die nach Issue #16 dazugekommen sind. Einer Liste aus einer älteren
+# Version fehlen sie; der Lesepfad hängt sie unten an, wo sie nichts bewirken.
+NACHGERUESTET: tuple[str, ...] = (PLAN,)
 
 
 def pruefe(liste: object) -> list[str]:
@@ -67,11 +79,22 @@ def normalisiere(liste: object) -> list[str]:
     das Feld nicht, und eine von Hand verbogene soll die Regelschleife nicht
     anhalten. Der Schreibpfad (API) nutzt `pruefe` und lehnt ab — dort steht ein
     Mensch davor, der die Meldung lesen kann.
+
+    Ausnahme vom Zurückfallen: Fehlt einer Liste nur ein Eintrag, den ihre
+    Version noch nicht kannte (`NACHGERUESTET`), wird er unten angehängt. Sonst
+    verlöre Leo mit dem Update seine Reihenfolge.
     """
     try:
         return pruefe(liste)
     except ValueError:
-        return list(STANDARD)
+        pass
+    if isinstance(liste, (list, tuple)):
+        ergaenzt = list(liste) + [e for e in NACHGERUESTET if e not in liste]
+        try:
+            return pruefe(ergaenzt)
+        except ValueError:
+            pass
+    return list(STANDARD)
 
 
 def torschwelle(name: str, cfg) -> int:
@@ -97,6 +120,16 @@ def verbraucher_reihenfolge(liste: object, cfg) -> list[tuple[str, int]]:
     for eintrag in normalisiere(liste):
         if eintrag in TORE:
             hoechste = max(hoechste, torschwelle(eintrag, cfg))
-        else:
+        elif eintrag in VERBRAUCHER:
             raus.append((eintrag, hoechste))
     return raus
+
+
+def unter_plan(liste: object) -> frozenset[str]:
+    """Verbraucher, über denen das Plan-Tor steht (Issue #21).
+
+    Nur für sie gilt die geplante Mindest-Ladeleistung der Batterie. Wer über
+    dem Tor steht, bekommt alles, was er braucht.
+    """
+    eintraege = normalisiere(liste)
+    return frozenset(e for e in eintraege[eintraege.index(PLAN) + 1:] if e in VERBRAUCHER)

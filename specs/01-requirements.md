@@ -64,7 +64,7 @@ Konventionen:
 |---|---|---|---|
 | REQ-020 | Das EMS soll verhindern, dass die E3DC-Batterie sich während des EV-Ladens ins Auto entlädt (Entladesperre bzw. Entladelimit während Wallbox-Betrieb). | Must | ✅ getestet + live |
 | REQ-021 | Das EMS muss eine konfigurierbare SoC-Reserve der Hausbatterie respektieren und darf sie nicht aktiv unterschreiten. **Über die UI einstellbar, Default 0 %** (→ REQ-071). | Must | ✅ getestet |
-| REQ-022 | Das EMS soll die Batterieladung zeitlich steuern können (z.B. mittags drosseln, wenn EV-Ladung Vorrang hat; vor Schlechtwetter voll laden). | Should | ⚪ offen (Stufe 3) |
+| REQ-022 | Das EMS soll die Batterieladung zeitlich steuern können (z.B. mittags drosseln, wenn EV-Ladung Vorrang hat; vor Schlechtwetter voll laden). | Should | 🔵 teilweise seit v0.22.0 (Issue #21): Ladeplan aus der Prognose als Tor in der Prioritätenliste — Mindest-Ladeleistung, voll 1 h vor PV < 1 kW, ohne Netz. Offen: Drosseln (max_charge), Schlechtwetter-Vorausschau über den Tag hinaus |
 | REQ-023 | Das EMS soll Netzladen der Batterie unterstützen, sobald ein dynamischer Tarif vorliegt (Billigstunden nutzen). | Should | ⚪ offen (Stufe 3) |
 | REQ-024 | Bei Wegfall der EMS-Steuerung muss die E3DC auf ihre autonome Standardregelung zurückfallen (kein „hängender" Übersteuerungszustand). | Must | ✅ Lease/TTL (ADR-005), getestet |
 

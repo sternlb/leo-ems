@@ -6,6 +6,8 @@ p_batterie_w > 0 = Batterie lädt (E3DC-Konvention, siehe Baseline).
 
 from __future__ import annotations
 
+import math
+
 from ..config import RegelConfig
 
 # Netzbezug, ab dem die Hausbatterie im Modus „PV+Batterie" als ausgeschöpft
@@ -26,6 +28,7 @@ def berechne_ueberschuss(
     mit_batterie: bool = False,
     tor_soc_pct: int | None = None,
     batt_kappe_w: float | None = None,
+    batt_vorbehalt_w: float | None = None,
 ) -> float:
     """Verfügbare Leistung für den Loadpoint (Spec §2).
 
@@ -61,15 +64,25 @@ def berechne_ueberschuss(
     # Batterie-Tor über nur einem von beiden, gilt sie auch nur für ihn. Ohne
     # Angabe bleibt es bei `priority_soc_pct`, dem Verhalten bis v0.17.
     tor = cfg.priority_soc_pct if tor_soc_pct is None else tor_soc_pct
-    if soc_batterie_pct >= tor and p_batterie_w > 0:
-        ueberschuss += p_batterie_w
-    elif p_batterie_w < 0:
+    if p_batterie_w > 0:
+        beitrag = p_batterie_w if soc_batterie_pct >= tor else 0.0
+    else:
         # Entladung ist kein Überschuss. Seit der dynamischen Entladegrenze
         # (planner/batt_limit.py) darf die Batterie beim Laden Netzbezug decken —
         # ohne diesen Abzug sähe die Wallbox genau diese Deckung als zusätzlichen
         # Überschuss und würde sich selbst aus der Batterie speisen.
-        ueberschuss += p_batterie_w
-    return ueberschuss
+        beitrag = p_batterie_w
+    if batt_vorbehalt_w:
+        # Plan-Tor (Issue #21): Die geplante Mindest-Ladeleistung steht dem
+        # Verbraucher nicht zur Verfügung. Lädt die Batterie gerade weniger,
+        # wird der Beitrag negativ — der Verbraucher gibt so lange ab, bis sie
+        # ihre Rate bekommt. Kann sie gar nicht mehr aufnehmen, zeigt sich das
+        # als Einspeisung, und die hebt das Budget im selben Zug wieder an.
+        # `ALLES` (Prognose reicht nicht) wirkt wie `batterie_voll`: Ihre
+        # Ladeleistung zählt nicht, mehr aber auch nicht.
+        beitrag = min(beitrag, 0.0 if math.isinf(batt_vorbehalt_w)
+                      else p_batterie_w - batt_vorbehalt_w)
+    return ueberschuss + beitrag
 
 
 def naechste_batt_kappe(

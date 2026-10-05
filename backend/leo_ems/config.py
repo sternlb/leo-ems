@@ -36,7 +36,7 @@ class RegelConfig:
     # würde: Eine Umsortierung schlüge auf jede andere Konfiguration durch.
     prioritaet: list[str] = field(
         default_factory=lambda: list(("batterie_vorrang", "wallbox",
-                                      "warmwasser", "batterie_voll")))
+                                      "warmwasser", "batterie_voll", "batterie_plan")))
     soc_reserve_pct: int = 0           # Batterie-Reserve, Default 0 % (REQ-021)
     interval_s: int = 10               # Regelintervall (Spec §2)
     enable_delay_s: int = 60           # Einschalt-Hysterese (Spec §4.1)
@@ -104,6 +104,16 @@ class RegelConfig:
     prognose_faktor: float = 0.5
     prognose_grundlast_w: int = 600
 
+    # --- Ladeplan der Hausbatterie (Issue #21, REQ-022, planner/batt_plan.py) -
+    # Wirkt nur über das Tor `batterie_plan` in der Prioritätenliste — steht es
+    # ganz unten (Vorgabe), ändert sich nichts. Die Batterie soll
+    # `batt_plan_vorlauf_min` vor dem Fall der Prognose unter
+    # `batt_plan_pv_schwelle_w` voll sein, mit konstanter Mindest-Ladeleistung.
+    # Die Grundlast für „was die PV dafür hergibt" ist `prognose_grundlast_w`.
+    hausbatterie_kwh: float = 12.0          # E3DC S10E Infinity
+    batt_plan_pv_schwelle_w: int = 1000
+    batt_plan_vorlauf_min: int = 60
+
     # --- Wärmepumpe, Stufe 2 (REQ-010–014, planner/heatpump.py) --------------
     # Schwellen konservativ nach Leos Festlegung 2026-07-25: an ab 2,5 kW,
     # zurück unter 0,5 kW — bezogen auf den Überschuss NACH der Wallbox.
@@ -162,6 +172,9 @@ def load_config() -> RegelConfig:
         # von Hand verbogene könnte Unsinn enthalten. Beides darf die
         # Regelschleife nicht anhalten — hier wird still auf die Vorgabe
         # zurückgefallen. Der Schreibpfad über die API lehnt dagegen ab.
+        # Ein Eintrag, den es in der älteren Version noch nicht gab, wird
+        # dabei unten angehängt — dort wirkt er nicht, und Leos Reihenfolge
+        # bleibt erhalten (Issue #21).
         from .planner.prioritaet import normalisiere
         cfg.prioritaet = normalisiere(cfg.prioritaet)
         return cfg
