@@ -16,7 +16,10 @@ OPTIONS_FILE = Path("/data/options.json")  # vom HA-Supervisor aus den Add-on-Op
 
 _KEYS = (
     "e3dc_host", "e3dc_user", "e3dc_password", "e3dc_rscp_key",
-    "goe_host", "skoda_user", "skoda_password",
+    "goe_host",
+    # Fahrzeug über die HA-Integration „Škoda" (v0.23.0, devices/skoda.py).
+    # skoda_user/skoda_password (myskoda) sind ersatzlos weg.
+    "skoda_soc_entity",
     "sungrow_host", "sungrow_port", "sungrow_unit_id", "lat", "lon",
     # Wärmepumpe über Home Assistant (Stufe 2, devices/vaillant.py).
     # ha_base_url/ha_token leer = Supervisor-Proxy + SUPERVISOR_TOKEN.
@@ -62,9 +65,16 @@ def build_adapters(conn: dict) -> dict:
         from .goe import GoeAdapter
         adapters["goe"] = GoeAdapter(conn["goe_host"])
 
-    if conn.get("skoda_user"):
+    # Fahrzeug-SoC aus der HA-Integration „Škoda" (offizielle Škoda-API). Bis
+    # v0.22 ein eigener Cloud-Client (myskoda) — die alte API ist seit Dezember
+    # 2026 für Drittprogramme gesperrt (docs/skoda-umstellung.md).
+    if conn.get("skoda_soc_entity"):
         from .skoda import SkodaAdapter
-        adapters["skoda"] = SkodaAdapter(conn["skoda_user"], conn["skoda_password"])
+        adapters["skoda"] = SkodaAdapter(
+            soc_entity=conn["skoda_soc_entity"],
+            base_url=conn.get("ha_base_url"),
+            token=conn.get("ha_token"),
+        )
 
     # Sungrow: mit Host der echte Modbus-Adapter, ohne Host der Stub (0 W).
     # Port und Unit-ID sind konfigurierbar, weil die Unit-ID am WiNet-S nirgends

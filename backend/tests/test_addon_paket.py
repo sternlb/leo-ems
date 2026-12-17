@@ -122,3 +122,15 @@ def test_geraete_bibliotheken_sind_exakt_gepinnt():
     assert geraete, "keine Geräte-Bibliotheken gefunden"
     for anforderung in geraete:
         assert re.fullmatch(r"[A-Za-z0-9_.\-\[\]]+==[0-9][0-9A-Za-z.]*", anforderung), anforderung
+
+
+def test_myskoda_ist_aus_dem_paket_raus():
+    """v0.23.0: die inoffizielle Škoda-API ist gesperrt, myskoda ist End of Life.
+    Kommt die Bibliothek wieder ins Image, versucht sie einen Login, der nie gelingt."""
+    import tomllib
+
+    pyproject = tomllib.loads((WURZEL / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
+    alle = pyproject["project"]["dependencies"] + [
+        a for gruppe in pyproject["project"]["optional-dependencies"].values() for a in gruppe
+    ]
+    assert not any(a.lower().startswith("myskoda") for a in alle)

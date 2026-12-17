@@ -1,8 +1,8 @@
 [project]
 name = "leo-ems"
-version = "0.22.0"
+version = "0.23.0"
 description = "Energy Management System für Haushalt Basel Latour — läuft als Home-Assistant-Add-on"
-requires-python = ">=3.13"  # myskoda>=2.0 verlangt 3.13; Add-on-Image = Python 3.13
+requires-python = ">=3.13"  # Add-on-Image = Python 3.13 (ursprünglich wegen myskoda)
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
@@ -20,7 +20,8 @@ dependencies = [
 # Stand: die Versionen, mit denen v0.18.3 auf dem Pi läuft (geprüft 28.09.2026).
 devices = [
     "pye3dc==0.10.0",   # E3DC RSCP
-    "myskoda==2.17.1",  # Škoda Enyaq
+    # Škoda Enyaq: keine Bibliothek mehr — gelesen wird die Entity der
+    # HA-Integration (v0.23.0, devices/skoda.py). myskoda ist End of Life.
     # Sungrow braucht keine Modbus-Bibliothek: der Adapter spricht das Protokoll
     # selbst (ein einziger Funktionscode). Siehe docs/systems/sungrow.md.
 ]

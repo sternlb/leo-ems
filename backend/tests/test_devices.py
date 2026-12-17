@@ -7,7 +7,7 @@ import pytest
 
 from leo_ems.devices.factory import build_adapters
 from leo_ems.devices.forecast import ForecastSimulator
-from leo_ems.devices.skoda import SkodaAdapter, SkodaSimulator
+from leo_ems.devices.skoda import SOC_ENTITY, SkodaAdapter, SkodaSimulator
 from leo_ems.devices.sungrow import SungrowStub
 from leo_ems.devices.vaillant import HA_KANDIDATEN, SENSOREN, VaillantAdapter
 
@@ -126,32 +126,6 @@ def test_vaillant_token_herkunft_nennt_quelle_ohne_geheimnis(monkeypatch):
     assert leer.token == "" and "kein Token" in leer.token_herkunft()
 
 
-# --- Škoda: myskoda hat das SoC-Feld umbenannt (v0.6.2) -------------------------
-
-
-class _Batterie:
-    def __init__(self, **felder):
-        for name, wert in felder.items():
-            setattr(self, name, wert)
-
-
-def test_skoda_liest_soc_unter_beiden_feldnamen():
-    """Neuer und alter (vertippter) myskoda-Feldname — beide müssen gehen."""
-    assert SkodaAdapter._soc(_Batterie(state_of_charge_in_percent=63)) == 63.0
-    assert SkodaAdapter._soc(_Batterie(state_of_charged_in_percent=41)) == 41.0
-
-
-def test_skoda_unbekanntes_soc_feld_wird_als_ausfall_gemeldet():
-    """Kein bekanntes Feld → E3 (Betrieb unverändert), aber mit Klartext-Grund.
-
-    Bis v0.6.1 flog hier eine AttributeError, die die Regelschleife stumm
-    geschluckt hat — deshalb war `soc_fahrzeug` seit dem Go-live immer null.
-    """
-    with pytest.raises(ConnectionError) as fehler:
-        SkodaAdapter._soc(_Batterie(irgendwas=1))
-    assert "keinen SoC" in str(fehler.value)
-
-
 # --- Vaillant: ausgefallene Sensoren sind keine gültigen Werte (Issue #15) -----
 class _LeseAdapter(VaillantAdapter):
     """Adapter, dessen Entity-Abfrage aus einer Tabelle antwortet."""
@@ -217,90 +191,103 @@ def test_vaillant_faellt_ins_failsafe_wenn_nichts_lesbar_ist():
         raise AssertionError("read() haette ConnectionError werfen muessen")
 
 
-# --- Škoda: gescheiterter Verbindungsaufbau muss neu versucht werden (Issue #18) --
+# --- Škoda über die HA-Integration (v0.23.0, docs/skoda-umstellung.md) ---------
+# Die alte myskoda-Anbindung ist seit Dezember 2026 tot. Das EMS liest jetzt die
+# Entity der HA-Integration „Škoda" — die Tests halten fest, dass ein Ausfall nie
+# als Messwert durchgeht (E3) und dass das EMS HA nicht bei jedem Tick fragt.
 
 
-class _Session:
-    def __init__(self):
-        self.geschlossen = False
+class _SkodaHA(SkodaAdapter):
+    """Škoda-Adapter, dessen HA-Abfrage aus einer Liste von Antworten kommt."""
 
-    async def close(self):
-        self.geschlossen = True
+    def __init__(self, *antworten, **kw):
+        super().__init__(base_url="http://ha:8123/api", token="tok", **kw)
+        self._antworten = list(antworten)
+        self.abfragen = 0
 
-
-class _Client:
-    """myskoda-Ersatz: die ersten `vin_fehler` VIN-Abfragen scheitern."""
-
-    def __init__(self, vins, vin_fehler=0):
-        self.vins = vins
-        self.vin_fehler = vin_fehler
-
-    async def connect(self, user, password):
-        pass
-
-    async def list_vehicle_vins(self):
-        if self.vin_fehler:
-            self.vin_fehler -= 1
-            raise ConnectionError("Cloud-Störung")
-        return self.vins
+    async def _entity(self, entity_id: str):
+        assert entity_id == self.soc_entity
+        self.abfragen += 1
+        antwort = self._antworten.pop(0) if len(self._antworten) > 1 else self._antworten[0]
+        if isinstance(antwort, Exception):
+            raise antwort
+        return antwort
 
 
-def _skoda_mit(client):
-    aufbauten = []
-
-    async def verbinde():
-        session = _Session()
-        aufbauten.append(session)
-        return client, session
-
-    return SkodaAdapter("u", "p", verbinde=verbinde), aufbauten
+def _soc_entity(state="75", last_updated="2026-12-17T21:56:10.406494+01:00"):
+    return {"entity_id": SOC_ENTITY, "state": state, "last_updated": last_updated}
 
 
-def test_skoda_vin_fehler_wird_beim_naechsten_tick_neu_versucht():
-    """Bis v0.19.0 galt der Adapter nach einer gescheiterten VIN-Abfrage als
-    fertig, fragte fortan `charging/None` ab und kam erst mit einem Neustart
-    zurück (Ausfall vom 30.08.2026)."""
-    adapter, aufbauten = _skoda_mit(_Client(["TMBVIN1"], vin_fehler=1))
-
-    with pytest.raises(ConnectionError):
-        asyncio.run(adapter._ensure())
-    assert adapter._client is None and adapter._vin is None
-    assert aufbauten[0].geschlossen
-
-    asyncio.run(adapter._ensure())  # nächster Tick: vollständiger Neuaufbau
-    assert len(aufbauten) == 2
-    assert adapter._client is not None and adapter._vin == "TMBVIN1"
-    assert not aufbauten[1].geschlossen
+def test_skoda_liest_soc_aus_der_ha_entity():
+    adapter = _SkodaHA(_soc_entity("75"))
+    daten = asyncio.run(adapter.read())
+    assert daten["soc_pct"] == 75.0
+    assert adapter.letzter_fehler is None
 
 
-def test_skoda_konto_ohne_fahrzeug_klartext():
-    adapter, aufbauten = _skoda_mit(_Client([]))
+def test_skoda_stand_ist_der_zeitpunkt_der_daten_nicht_der_abfrage():
+    """Ein parkendes Auto meldet stundenlang denselben Wert. `last_update` muss
+    sagen, wie alt er ist — sonst sieht ein alter Cloud-Wert frisch aus (§4.4)."""
+    adapter = _SkodaHA(_soc_entity("75", "2026-12-17T08:00:00+00:00"))
+    asyncio.run(adapter.read())
+    erwartet = datetime.fromisoformat("2026-12-17T08:00:00+00:00").astimezone().replace(tzinfo=None)
+    assert adapter.last_update == erwartet
+    assert datetime.now() - adapter.last_update > timedelta(minutes=1)
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown", "Unavailable"])
+def test_skoda_ausgefallene_integration_ist_kein_messwert(state):
+    """API-Key abgelaufen, Ratenlimit, Auto offline: nie als 0 % weiterreichen —
+    die Garantieladung würde mit leerem Akku rechnen und aus dem Netz laden."""
     with pytest.raises(ConnectionError) as fehler:
-        asyncio.run(adapter._ensure())
-    assert "keine VIN" in str(fehler.value)
-    assert adapter._client is None and aufbauten[0].geschlossen
+        asyncio.run(_SkodaHA(_soc_entity(state)).read())
+    assert "keinen SoC" in str(fehler.value)
 
 
-def test_skoda_abbruch_durch_zeitgrenze_raeumt_auf():
-    """Die Regelschleife bricht hängende Zugriffe per Zeitgrenze ab (v0.18.1).
-    Auch dann darf kein halb aufgebauter Client stehen bleiben."""
-
-    class _Haengt(_Client):
-        async def connect(self, user, password):
-            await asyncio.sleep(10)
-
-    adapter, aufbauten = _skoda_mit(_Haengt(["TMBVIN1"]))
-
-    async def mit_zeitgrenze():
-        await asyncio.wait_for(adapter._ensure(), timeout=0.01)
-
-    with pytest.raises(asyncio.TimeoutError):
-        asyncio.run(mit_zeitgrenze())
-    assert adapter._client is None and aufbauten[0].geschlossen
+@pytest.mark.parametrize("state", ["abc", "-5", "120"])
+def test_skoda_unplausibler_soc_ist_ein_ausfall(state):
+    with pytest.raises(ConnectionError) as fehler:
+        asyncio.run(_SkodaHA(_soc_entity(state)).read())
+    assert "unplausibel" in str(fehler.value)
 
 
-def test_skoda_fester_vin_ohne_abfrage():
-    adapter, _ = _skoda_mit(_Client([], vin_fehler=5))
-    adapter._vin = "TMBFEST"
-    asyncio.run(adapter._ensure())
-    assert adapter._vin == "TMBFEST" and adapter._client is not None
+def test_skoda_unbekannte_entity_nennt_die_option():
+    """404 = Integration entfernt oder Entity umbenannt. Der Klartext muss sagen,
+    wo man das korrigiert."""
+    with pytest.raises(ConnectionError) as fehler:
+        asyncio.run(_SkodaHA(None).read())
+    assert SOC_ENTITY in str(fehler.value) and "skoda_soc_entity" in str(fehler.value)
+
+
+def test_skoda_fragt_ha_hoechstens_einmal_pro_takt():
+    """Die Regelschleife tickt alle 10 s; HA bekommt den Wert nur alle 5 min aus
+    der Cloud. Zwischen zwei Abfragen liefert der Cache."""
+    adapter = _SkodaHA(_soc_entity("75"), poll_s=60)
+    asyncio.run(adapter.read())
+    asyncio.run(adapter.read())
+    assert adapter.abfragen == 1
+
+    adapter._gelesen -= timedelta(seconds=61)
+    asyncio.run(adapter.read())
+    assert adapter.abfragen == 2
+
+
+def test_skoda_nach_ausfall_wird_beim_naechsten_tick_neu_gefragt():
+    """Ein Fehler darf nicht im Cache hängen bleiben."""
+    adapter = _SkodaHA(_soc_entity("unavailable"), _soc_entity("68"))
+    with pytest.raises(ConnectionError):
+        asyncio.run(adapter.read())
+    assert asyncio.run(adapter.read())["soc_pct"] == 68.0
+
+
+def test_factory_skoda_aus_der_soc_entity():
+    adapters = build_adapters({"skoda_soc_entity": "sensor.auto_soc", "ha_token": "tok"})
+    assert isinstance(adapters["skoda"], SkodaAdapter)
+    assert adapters["skoda"].soc_entity == "sensor.auto_soc"
+
+
+def test_factory_alte_myskoda_optionen_bauen_keinen_adapter():
+    """Nach dem Update stehen skoda_user/skoda_password noch in den Optionen.
+    Sie dürfen nichts mehr bewirken — vor allem keinen Login-Versuch."""
+    adapters = build_adapters({"skoda_user": "leo", "skoda_password": "geheim"})
+    assert "skoda" not in adapters

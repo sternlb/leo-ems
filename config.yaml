@@ -1,5 +1,5 @@
 name: Leo-EMS
-version: "0.22.0"
+version: "0.23.0"
 slug: leo_ems
 description: Energy Management System — koordiniert E3DC, go-e Wallbox, Enyaq und Vaillant WP
 url: https://github.com/sternlb/leo-ems
@@ -38,8 +38,9 @@ options:
   e3dc_password: ""
   e3dc_rscp_key: ""
   goe_host: ""
-  skoda_user: ""
-  skoda_password: ""
+  # Fahrzeug-SoC aus der HA-Integration „Škoda" (offizielle Škoda-API, API-Key
+  # in HA). Leere Entity = kein Fahrzeug-SoC, die Wallbox-Angabe zählt (E3).
+  skoda_soc_entity: "sensor.garage_enyaq_battery_state_of_charge"
   # Garagen-Wechselrichter über den WiNet-S-Dongle. Leerer Host = Stub (0 W).
   # Die Unit-ID ist am Dongle NICHT ablesbar und musste abgetastet werden (= 1).
   sungrow_host: "192.168.178.51"
@@ -59,6 +60,9 @@ schema:
   e3dc_password: password?
   e3dc_rscp_key: password?
   goe_host: str?
+  skoda_soc_entity: str?
+  # Veraltet seit v0.23.0, werden ignoriert. Bleiben im Schema, damit die
+  # gespeicherten Optionen vom Update an gültig bleiben; in v0.24 entfernen.
   skoda_user: str?
   skoda_password: password?
   sungrow_host: str?

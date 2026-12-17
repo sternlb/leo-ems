@@ -26,7 +26,7 @@ Das EMS läuft als **Home-Assistant-Add-on aus einem registrierten Add-on-Reposi
 1. **Repository registrieren:** Einstellungen → Add-ons → Add-on-Store → ⋮ → *Repositories* → `https://github.com/sternlb/leo-ems` eintragen. Voraussetzung ist die `repository.yaml` in der Repo-Wurzel (name/url/maintainer).
 2. **Installieren:** „Leo-EMS" erscheint unter dem neuen Repository (Supervisor baut das Image für aarch64 aus `build.yaml`).
 3. **Konfigurieren** (Tab *Konfiguration*): Geräte-Zugangsdaten eintragen —
-   `e3dc_host/user/password/rscp_key`, `goe_host`, `skoda_user/password`, `lat`/`lon`
+   `e3dc_host/user/password/rscp_key`, `goe_host`, `skoda_soc_entity` (Entity der HA-Integration „Škoda“, seit v0.23.0), `lat`/`lon`
    sowie `sungrow_host` (192.168.178.51), optional `sungrow_port`/`sungrow_unit_id`. Zugangsdaten liegen nur hier, nie im Code.
    Für die **Wärmepumpe** (ab v0.4.0) sind `vaillant_ww_entity` und
    `vaillant_zone_entity` bereits vorbelegt; `ha_base_url`/`ha_token` bleiben

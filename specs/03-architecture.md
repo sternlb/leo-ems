@@ -18,7 +18,7 @@ Der EMS-Kern läuft als **eigenes Home-Assistant-Add-on** (Docker-Container auf 
 ### ADR-002 — Backend: Python 3.12 + asyncio ✅ (Leo, 2026-07-12)
 
 - **Framework:** FastAPI + Uvicorn (REST + WebSocket, OpenAPI-Schema gratis → Client-Generierung für die Android-App).
-- **Gerätebibliotheken:** `pye3dc` (E3DC RSCP), `myskoda` (Enyaq), `aiohttp` (go-e lokale HTTP-API v2, Forecast.Solar), `pymodbus` (Sungrow, ab Ende 2026), `myPyllant` (Vaillant, Stufe 2).
+- **Gerätebibliotheken:** `pye3dc` (E3DC RSCP), ~~`myskoda`~~ (Enyaq; seit v0.23.0 über die HA-Integration, siehe ADR-004), `aiohttp` (go-e lokale HTTP-API v2, Forecast.Solar), `pymodbus` (Sungrow, ab Ende 2026), `myPyllant` (Vaillant, Stufe 2).
 - **Persistenz:** SQLite (eine Datei im Add-on-Datenverzeichnis `/data`): Konfiguration, Regeln, Entscheidungs-Log, Statistik.
 - **Verworfen:** Go (RSCP-/Škoda-Bibliotheken müssten portiert werden), C#/.NET (dünnes Geräte-Ökosystem).
 
@@ -35,6 +35,9 @@ Der EMS-Kern läuft als **eigenes Home-Assistant-Add-on** (Docker-Container auf 
 Das EMS spricht die Geräte **direkt** an (RSCP, go-e-HTTP, Škoda-Cloud, Modbus) — wie EVCC. HA-Entities werden NICHT als Steuer- oder Messpfad benutzt.
 
 - **Begründung:** Kein Umweg über HA-Polling-Latenz; 10-s-Regelintervall braucht frische Werte; EMS bleibt von HA-Core-Restarts unabhängig (nur der Container-Host ist gemeinsam).
+- **Ausnahmen — Geräte, deren einziger Zugang eine Hersteller-Cloud ist, die bereits in HA hängt.** Ein zweiter Client bräuchte einen zweiten Login und teilte sich mit HA das Anfrage-Budget des Herstellers. Gelesen wird dann die HA-Entity über die REST-API (`devices/ha_api.py`), eigener Poll-Takt 60 s:
+  - **Wärmepumpe** (MyVaillant, seit v0.4.0) — lesen und schreiben.
+  - **Fahrzeug** (offizielle Škoda-API, seit v0.23.0) — nur lesen. Bis v0.22 direkt über `myskoda`; die inoffizielle App-API ist seit Dezember 2026 für Drittprogramme gesperrt, die offizielle erlaubt 20 Anfragen/h je VIN, von denen HA bereits 12 braucht. Ausfall von HA oder der Integration = E3, Betrieb unverändert.
 - **Optional (Could, später):** Status-Spiegel als MQTT-Entities (Mosquitto vorhanden) für HA-Automationen/Anzeigen.
 
 ### ADR-005 — Fail-Safe als Architekturprinzip: Leases statt Zustände
@@ -54,7 +57,7 @@ leo-ems Add-on (Docker, host network)
 ├── devices/         Adapter je Gerät hinter gemeinsamem Interface:
 │   ├── e3dc.py        (pye3dc/RSCP: Messwerte + Entladesperre)
 │   ├── goe.py         (HTTP v2: Strom, Phasen, Freigabe)
-│   ├── skoda.py       (myskoda: SoC, Steckerstatus)
+│   ├── skoda.py       (SoC aus der HA-Integration „Škoda“, seit v0.23.0)
 │   ├── forecast.py    (Forecast.Solar)
 │   ├── sungrow.py     (pymodbus — bis Installation: Stub liefert 0 W)
 │   └── simulator/     Simulatoren je Adapter für Tests (T1–T8) und Entwicklung

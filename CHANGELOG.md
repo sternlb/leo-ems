@@ -8,6 +8,30 @@ sie im Update-Dialog an. Ohne sie meldet Home Assistant
 Ausführliche Begründungen zu jeder Änderung stehen in den Specs (`specs/`) und in
 der Projektnotiz im Second Brain.
 
+## 0.23.0
+
+**Fahrzeug-SoC über die offizielle Škoda-API.** Seit Anfang Dezember 2026 las der
+Škoda-Adapter nicht mehr (`AuthorizationFailedError`): Škoda hat eine offizielle,
+öffentliche API veröffentlicht und die bisherige App-API für Drittprogramme
+gesperrt, die Bibliothek `myskoda` ist End of Life. Der Betrieb lief nach
+Fail-Safe E3 weiter, Garantie- und Zielladung rechneten aber ohne Fahrzeug-SoC.
+
+Das EMS liest den SoC jetzt aus der Home-Assistant-Integration „Škoda“, wie bei
+der Wärmepumpe. Die offizielle API erlaubt nur 20 Anfragen pro Stunde je
+Fahrzeug, die HA-Integration braucht davon schon 12 — ein eigener Client im EMS
+hätte sich das Kontingent mit HA teilen müssen. So kostet das EMS keine einzige
+Cloud-Anfrage, und der API-Key liegt nur in HA.
+
+- Neue Option `skoda_soc_entity`, Default
+  `sensor.garage_enyaq_battery_state_of_charge`. Leer = kein Fahrzeug-SoC.
+- `skoda_user`/`skoda_password` werden ignoriert und können geleert werden;
+  sie fallen mit v0.24 aus dem Schema.
+- `myskoda` ist aus dem Image entfernt.
+- `unavailable`, `unknown` und unplausible Werte gelten als Ausfall (E3), nie als
+  0 %. Das Alter des Werts ist der Zeitstempel der Entity, nicht der Lesezeitpunkt.
+- Der HA-Zugang (Wegsuche, Token, Backoff) steckt jetzt in `devices/ha_api.py`
+  und wird von Wärmepumpe und Fahrzeug gemeinsam genutzt.
+
 ## 0.22.0
 
 **Ladeplan für die Hausbatterie (Issue #21, REQ-022).** Neuer Eintrag in der

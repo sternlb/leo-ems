@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | E3DC S10E | RSCP (lokal) | PV-Leistung, Netz-Leistung (±), Batterie-Leistung/SoC, Hausverbrauch | ≤ 10 s | E1 |
 | go-e Gemini | lokale HTTP-API v2 | Status, Ladeleistung, Ströme/Phasen, Energiezähler | ≤ 10 s | E2 |
-| Škoda Enyaq | Škoda-Cloud | SoC, Steckerstatus, fahrzeugseitiges Ladelimit | ≤ 5 min | E3 |
+| Škoda Enyaq | offizielle Škoda-API über die HA-Integration „Škoda“ ⚡ *seit v0.23.0* | SoC (Steckerstatus und Ladelimit liefert die Integration ebenfalls, ungenutzt) | ≤ 5 min (HA-Poll) | E3 |
 | Forecast.Solar | HTTPS | PV-Prognose 24–48 h, beide Anlagen | 1×/h | E4 |
 | Sungrow SG 6.0RT | Modbus TCP | AC-Leistung, Tagesertrag | ≤ 10 s | E5 — *bis zur Installation (Ende 2026): konstant 0 W bzw. Simulationsprofil* |
 
@@ -136,7 +136,7 @@ T_start  = T_ab − T_dauer − 15 min Puffer
 
 ### 4.4 Fahrzeug-SoC (REQ-006)
 
-Primär Škoda-Cloud. Ist der Wert älter als **30 min** während einer aktiven Ladung, schätzt das EMS: `SoC_geschätzt = SoC_letzt + E_geladen × η / 77 kWh`. Schätzwerte werden als solche gekennzeichnet (REQ-050).
+Primär die Entity der HA-Integration „Škoda“ (offizielle Škoda-API, Ratenlimit 20 Anfragen/h je VIN — deshalb kein eigener Cloud-Client, siehe [docs/skoda-umstellung.md](../docs/skoda-umstellung.md)). Das Alter des Werts ist der Entity-Zeitstempel `last_updated`, nicht der Lesezeitpunkt des EMS. Ist der Wert älter als **30 min** während einer aktiven Ladung, schätzt das EMS: `SoC_geschätzt = SoC_letzt + E_geladen × η / 77 kWh`. Schätzwerte werden als solche gekennzeichnet (REQ-050).
 
 ## 5. Batterie-Koordination (REQ-020/021/024)
 
@@ -174,7 +174,7 @@ Grundprinzip: **Das EMS steuert nur aktiv, wenn seine Datenlage frisch ist.** Je
 |---|---|---|---|
 | E1 | E3DC/RSCP weg | keine Daten > 60 s | **Abschalten** (Leo, 2026-07-12): laufende Ladung wird gestoppt, das EMS stellt die Steuerung ein, bis wieder Daten kommen. Entladesperren laufen per TTL aus. Alarm-Hook. |
 | E2 | go-e weg | API-Timeout > 60 s | Keine Steuerbefehle mehr; Wallbox behält letzten/eigenen Zustand (autonomes Standardverhalten). Alarm-Hook. |
-| E3 | Škoda-Cloud weg | Daten > 30 min alt | **Keine Änderung am Betrieb** (Leo, 2026-07-12): EMS arbeitet unverändert weiter, SoC per Schätzung (§4.4). |
+| E3 | Škoda-Cloud oder HA-Integration weg | Entity `unavailable`/`unknown`/unbekannt, HA nicht erreichbar, Daten > 30 min alt | **Keine Änderung am Betrieb** (Leo, 2026-07-12): EMS arbeitet unverändert weiter, SoC per Schätzung (§4.4). |
 | E4 | Forecast.Solar weg | HTTP-Fehler | **Keine Änderung am Betrieb** (Leo, 2026-07-12): EMS arbeitet unverändert weiter mit der letzten gespeicherten Prognose. |
 | E5 | Sungrow weg | Modbus-Timeout | **Sungrow-Werte auf 0 setzen und weiterarbeiten** (Leo, 2026-07-12): Erzeugung = E3DC-only; Überschussrechnung am Netzpunkt bleibt korrekt. |
 | E6 | EMS selbst stirbt | — | Keine persistenten Übersteuerungen: alle Overrides tragen TTL (max. 15 min). Wallbox und E3DC laufen autonom weiter. **Watchdog-Test ist Teil der Abnahme.** |

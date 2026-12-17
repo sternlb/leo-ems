@@ -37,7 +37,7 @@ bewiesen**.
 | REQ-003 Zielladung auf Abfahrtszeit | ✅ | `planner/rules.py` | **T** `test_rules.py` (6 Tests, inkl. T3-Mehrfachregel) |
 | REQ-004 Mindest-SoC garantieren | ✅ | `planner/rules.py` | **T** `test_garantie_uebersteuert_aus`, `test_garantie_uebersteuert_aus_modus` |
 | REQ-005 Lademodi | ✅ *(fünfter Modus „PV+Batterie" seit v0.10.0, ohne PV lauffähig seit v0.19.0; sechster Modus „Zielladung" seit v0.19.0)* | `charge_control.py`, `rules.py`, `PUT /api/v1/mode` | **T** `test_modus_aus_kein_laden`, `test_modus_schnell_max_sofort`, `test_pv_min_laedt_immer_mindestens`, `test_pv_batterie_regelt_gegen_das_budget_ohne_netzbezug`, `test_pv_batterie_regelt_gegen_pv_plus_batterie`, `test_pv_batterie_laedt_ohne_pv`, `test_mit_batterie_startet_ohne_pv`, `test_zielladung_*` (Controller, Regeln, Regelschleife, API), `test_api::test_mode_put` |
-| REQ-006 Fahrzeug-SoC aus der Integration | ✅ *(seit v0.6.3 erstmals wirklich)* | `devices/skoda.py` | **T** `test_skoda_liest_soc_unter_beiden_feldnamen`, `test_skoda_unbekanntes_soc_feld_wird_als_ausfall_gemeldet` · **L** 80 % gelesen |
+| REQ-006 Fahrzeug-SoC aus der Integration | ✅ *(seit v0.23.0 über die HA-Integration „Škoda“; v0.6.3–v0.22 über myskoda, ab Dez. 2026 tot)* | `devices/skoda.py`, `devices/ha_api.py` | **T** `test_skoda_liest_soc_aus_der_ha_entity`, `test_skoda_ausgefallene_integration_ist_kein_messwert`, `test_skoda_fragt_ha_hoechstens_einmal_pro_takt` · **L** offen (in HA am 17.12.: 75 %) |
 | REQ-007 EVCC funktionsäquivalent | 🔵 Funktionen da, Äquivalenz nicht belegt | ganzer Ladepfad | **T** je Einzelfunktion · **Vergleich gegen die EVCC-Baseline fehlt** |
 | REQ-008 EVCC ablösen/deinstallieren | ⚪ EVCC läuft weiter parallel | — | — |
 
